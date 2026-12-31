@@ -49,9 +49,9 @@ select.inp{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns
 .back-bar{display:flex;align-items:center;gap:10px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--border)}
 .back-bar button{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);background:var(--card2);color:var(--tx3);cursor:pointer;transition:all .15s}.back-bar button:active{transform:scale(.9)}
 .back-bar h2{font-size:16px;font-weight:700;color:var(--tx)}
-.ticket-preview{background:#fff;color:#000;font-family:'JetBrains Mono',monospace;font-size:10px;padding:12px;border-radius:10px;max-width:280px;margin:0 auto;line-height:1.5}
+.ticket-preview{background:#fff;color:#000;font-family:'JetBrains Mono',monospace;font-size:9px;padding:8px;border-radius:10px;max-width:230px;margin:0 auto;line-height:1.5}
 .ticket-preview .tp-center{text-align:center}.ticket-preview .tp-right{text-align:right}.ticket-preview .tp-bold{font-weight:700}.ticket-preview .tp-big{font-size:14px;font-weight:700}.ticket-preview .tp-total{font-size:16px;font-weight:700}.ticket-preview hr{border:none;border-top:1px dashed #999;margin:6px 0}
-@media print{body *{visibility:hidden}#printArea,#printArea *{visibility:visible}#printArea{position:absolute;left:0;top:0;width:80mm;font-size:10px;font-family:'JetBrains Mono',monospace;color:#000;background:#fff}}
+@media print{@page{size:58mm auto;margin:0}body *{visibility:hidden}#printArea,#printArea *{visibility:visible}#printArea{position:absolute;left:5mm;top:0;width:48mm;font-size:9px;font-family:'JetBrains Mono',monospace;color:#000;background:#fff}}
 #appShell:not(.hidden){display:flex}
 </style>
 </head>
@@ -95,6 +95,7 @@ const App = {
   _confirmCb: null,
   _promptCb: null,
   _purchaseDraft: null,
+  _salePayment: 'contado',
   _purFilter: null,
   _purDateFilter: 'all',
   _historyFilter: 'all',
@@ -110,6 +111,7 @@ const App = {
       sales: [],
       purchases: [],
       shrinkage: [],
+      adjustments: [],
       closings: [],
       skuCounters: {},
       ticketCounter: 1,
@@ -184,6 +186,7 @@ const App = {
     if (!Array.isArray(this.db.sales)) this.db.sales = [];
     if (!Array.isArray(this.db.purchases)) this.db.purchases = [];
     if (!Array.isArray(this.db.shrinkage)) this.db.shrinkage = [];
+    if (!Array.isArray(this.db.adjustments)) this.db.adjustments = [];
     if (!Array.isArray(this.db.closings)) this.db.closings = [];
     if (!Array.isArray(this.db.suppliers)) this.db.suppliers = [];
     if (!Array.isArray(this.db.categories) || this.db.categories.length === 0) this.db.categories = def.categories;
@@ -357,7 +360,7 @@ const App = {
     this.charts = {};
     const pages = ['pos','products','inventory','labels','menu'];
     document.querySelectorAll('.nav-item').forEach((b,i) => b.classList.toggle('active', pages[i] === page));
-    const titles = { pos:'Punto de Venta', products:'Productos', inventory:'Inventario', labels:'Etiquetas', menu:'Más Opciones', suppliers:'Proveedores', orders:'Pedidos Sugeridos', preinventory:'Pre-Inventario', owner:'Modo Dueño', shrinkage:'Mermas', history:'Histórico Ventas', purchases:'Compras Proveedores', closings:'Corte de Caja' };
+    const titles = { pos:'Punto de Venta', products:'Productos', inventory:'Inventario', labels:'Etiquetas', menu:'Más Opciones', suppliers:'Proveedores', orders:'Pedidos Sugeridos', preinventory:'Pre-Inventario', owner:'Modo Dueño', shrinkage:'Mermas', history:'Histórico Ventas', purchases:'Compras Proveedores', adjustments:'Ajuste de Inventario', closings:'Corte de Caja' };
     document.getElementById('headerTitle').textContent = titles[page] || 'SmartPOS';
     const content = document.getElementById('appContent');
     const fn = this['render_' + page];
@@ -452,16 +455,17 @@ const App = {
   },
   printESCPOS(data) { if (!this.printerCharacteristic) return false; const enc = new TextEncoder(); const b = enc.encode(data); let i = 0; const chunk = () => { if (i >= b.length) return; const end = Math.min(i+100, b.length); this.printerCharacteristic.writeValue(b.slice(i, end)).then(() => { i = end; setTimeout(chunk, 50); }).catch(() => {}); }; chunk(); return true; },
   escInit() { return '\x1B\x40'; }, escCenter() { return '\x1B\x61\x01'; }, escLeft() { return '\x1B\x61\x00'; }, escBold(on) { return on ? '\x1B\x45\x01' : '\x1B\x45\x00'; }, escDouble(on) { return on ? '\x1D\x21\x11' : '\x1D\x21\x00'; }, escFeed(n) { return '\x0A'.repeat(n); }, escCut() { return '\x1D\x56\x00'; },
-  printTicket(sale) { const items = sale.items.map(it => it.productName.substring(0,18).padEnd(18) + String(it.quantity).padStart(3) + this.fmt(it.total).padStart(10)).join('\n'); this.printESCPOS(this.escInit() + this.escCenter() + this.escBold(true) + this.escDouble(true) + this.db.businessName + '\n' + this.escDouble(false) + this.escBold(false) + 'Ticket: ' + sale.ticketNumber + '\n' + this.escLeft() + this.fmtDate(sale.date) + '\n' + '-'.repeat(30) + '\n' + items + '\n' + '-'.repeat(30) + '\n' + this.escBold(true) + 'TOTAL:' + this.fmt(sale.total).padStart(24) + '\n' + this.escBold(false) + '-'.repeat(30) + '\n' + this.escCenter() + 'Gracias por su compra\n' + this.escFeed(3) + this.escCut()); },
+  printTicket(sale) { const items = sale.items.map(it => it.productName.substring(0,18).padEnd(18) + String(it.quantity).padStart(3) + this.fmt(it.total).padStart(10)).join('\n'); this.printESCPOS(this.escInit() + this.escCenter() + this.escBold(true) + this.escDouble(true) + this.db.businessName + '\n' + this.escDouble(false) + this.escBold(false) + 'Ticket: ' + sale.ticketNumber + '\n' + this.escLeft() + this.fmtDate(sale.date) + '\n' + (sale.paymentType === 'credito' ? this.escBold(true) + '*** VENTA A CREDITO ***\n' + this.escBold(false) + (sale.customerName ? 'Cliente: ' + sale.customerName.substring(0,24) + '\n' : '') : 'Pago: CONTADO\n') + '-'.repeat(30) + '\n' + items + '\n' + '-'.repeat(30) + '\n' + this.escBold(true) + 'TOTAL:' + this.fmt(sale.total).padStart(24) + '\n' + this.escBold(false) + '-'.repeat(30) + '\n' + this.escCenter() + (sale.paymentType === 'credito' ? 'CREDITO - PENDIENTE DE PAGO\n' : '') + 'Gracias por su compra\n' + this.escFeed(3) + this.escCut()); },
   printLabelBT(product) {
     if (!product) return;
     this.printESCPOS(this.escInit() + this.escCenter() + this.escBold(true) + this.escDouble(true) + product.name.substring(0,16) + '\n' + this.escDouble(false) + this.escBold(false) + 'SKU: ' + product.sku + '\n' + this.escBold(true) + this.escDouble(true) + this.fmt(product.publicPrice) + '\n' + this.escDouble(false) + this.escBold(false) + this.escFeed(2) + this.escCut());
   },
   browserPrint(html) { const a = document.getElementById('printArea'); a.innerHTML = html; a.classList.remove('hidden'); setTimeout(() => { window.print(); a.classList.add('hidden'); }, 200); },
   generateTicketHTML(sale) {
-    const lines = sale.items.map(it => `<tr><td style="text-align:left;padding:1px 2px">${it.productName.substring(0,18)}</td><td style="text-align:center">${it.quantity}</td><td style="text-align:right;padding:1px 2px">${this.fmt(it.total)}</td></tr>`).join('');
+    const lines = sale.items.map(it => `<tr><td style="text-align:left;padding:1px 2px;font-size:8px">${it.productName.substring(0,18)}</td><td style="text-align:center;font-size:8px">${it.quantity}</td><td style="text-align:right;padding:1px 2px;font-size:8px">${this.fmt(it.total)}</td></tr>`).join('');
     const cost = sale.items.reduce((s,it) => { const p = this.db.products.find(pr => pr.id === it.productId); return s + (p ? p.purchasePrice * it.quantity : 0); }, 0);
-    return `<div class="ticket-preview"><p class="tp-center tp-big">${this.db.businessName}</p><p class="tp-center" style="font-size:9px">${sale.ticketNumber} | ${this.fmtDate(sale.date)}</p><hr><table style="width:100%;border-collapse:collapse"><tr style="font-weight:700;border-bottom:1px dashed #999"><th style="text-align:left;font-size:9px">Producto</th><th style="font-size:9px">Cant</th><th style="text-align:right;font-size:9px">Total</th></tr>${lines}</table><hr><p class="tp-right">Subtotal: ${this.fmt(sale.total)}</p><p class="tp-right tp-total">TOTAL: ${this.fmt(sale.total)}</p><hr><p style="font-size:9px;color:#666">Costo: ${this.fmt(cost)} | Utilidad: ${this.fmt(sale.total - cost)}</p><hr><p class="tp-center" style="font-size:9px">Gracias por su compra</p></div>`;
+    const isCredit = sale.paymentType === 'credito';
+    return `<div class="ticket-preview"><p class="tp-center tp-big">${this.db.businessName}</p><p class="tp-center" style="font-size:9px">${sale.ticketNumber} | ${this.fmtDate(sale.date)}</p>${isCredit ? `<p class="tp-center tp-bold" style="font-size:10px">*** VENTA A CREDITO ***</p>${sale.customerName ? `<p class="tp-center" style="font-size:9px">Cliente: ${sale.customerName}</p>` : ''}` : `<p class="tp-center" style="font-size:9px">Pago: CONTADO</p>`}<hr><table style="width:100%;border-collapse:collapse"><tr style="font-weight:700;border-bottom:1px dashed #999"><th style="text-align:left;font-size:8px">Producto</th><th style="font-size:8px">Cant</th><th style="text-align:right;font-size:8px">Total</th></tr>${lines}</table><hr><p class="tp-right">Subtotal: ${this.fmt(sale.total)}</p><p class="tp-right tp-total">TOTAL: ${this.fmt(sale.total)}</p>${isCredit ? '<p class="tp-right tp-bold" style="font-size:9px">CREDITO - PENDIENTE DE PAGO</p>' : ''}<hr><p style="font-size:9px;color:#666">Costo: ${this.fmt(cost)} | Utilidad: ${this.fmt(sale.total - cost)}</p><hr><p class="tp-center" style="font-size:9px">Gracias por su compra</p></div>`;
   },
 
   ean13Valid(c) { if (!/^\d{13}$/.test(c)) return false; let s = 0; for (let i = 0; i < 12; i++) s += parseInt(c[i], 10) * (i % 2 === 0 ? 1 : 3); return ((10 - (s % 10)) % 10) === parseInt(c[12], 10); },
@@ -526,7 +530,8 @@ const App = {
   cartChangeQty(i, delta) { const it = this.cart[i]; if(!it) return; const p = this.db.products.find(pr => pr.id === it.productId); const maxS = p ? p.currentStock : 999; let nq = it.quantity + delta; if(nq < 1) { this.removeCartItem(i); return; } if(nq > maxS) { this.toast('Stock max: '+maxS,'warning'); return; } it.quantity = nq; it.total = it.unitPrice * nq; this.navigate('pos'); },
   removeCartItem(i) { this.cart.splice(i,1); this.navigate('pos'); },
   cancelSale() { this.confirmAction('Cancelar Venta','Se vaciará el carrito.', () => { App.cart = []; App.navigate('pos'); }, true); },
-  showConfirmSale() { if(!this.cart.length) return; const total = this.cart.reduce((s,it) => s + it.total, 0); const itemsCount = this.cart.reduce((s,it) => s + it.quantity, 0); const list = this.cart.map(it => `<div class="flex justify-between py-1.5 text-sm" style="border-bottom:1px solid var(--border)"><span style="color:var(--tx)">${it.productName} x${it.quantity}</span><span class="font-mono font-bold" style="color:var(--ac)">${this.fmt(it.total)}</span></div>`).join(''); this.openModal(`<div class="text-center mb-4"><div class="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3" style="background:var(--acbg)"><i class="fas fa-cash-register text-2xl" style="color:var(--ac)"></i></div><h3 class="text-xl font-bold" style="color:var(--tx)">Confirmar Venta</h3><p class="text-sm mt-1" style="color:var(--tx3)">${itemsCount} producto(s)</p></div><div class="card mb-4">${list}</div><div class="card mb-4" style="border-color:var(--ac);background:var(--acbg2)"><div class="flex items-center justify-between"><span class="text-lg font-bold" style="color:var(--tx)">TOTAL</span><span class="text-2xl font-bold font-mono" style="color:var(--ac)">${this.fmt(total)}</span></div></div><button onclick="App.confirmSale()" class="btn confirm-pulse w-full py-4 font-bold rounded-xl text-lg" style="background:var(--ac);color:#000"><i class="fas fa-check-circle mr-2"></i>CONFIRMAR VENTA</button><button onclick="App.closeModal()" class="btn w-full py-3 font-medium rounded-xl mt-2" style="color:var(--tx3)">Regresar</button>`); },
+  showConfirmSale() { if(!this.cart.length) return; const total = this.cart.reduce((s,it) => s + it.total, 0); const itemsCount = this.cart.reduce((s,it) => s + it.quantity, 0); const list = this.cart.map(it => `<div class="flex justify-between py-1.5 text-sm" style="border-bottom:1px solid var(--border)"><span style="color:var(--tx)">${it.productName} x${it.quantity}</span><span class="font-mono font-bold" style="color:var(--ac)">${this.fmt(it.total)}</span></div>`).join(''); this._salePayment = 'contado'; this.openModal(`<div class="text-center mb-4"><div class="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3" style="background:var(--acbg)"><i class="fas fa-cash-register text-2xl" style="color:var(--ac)"></i></div><h3 class="text-xl font-bold" style="color:var(--tx)">Confirmar Venta</h3><p class="text-sm mt-1" style="color:var(--tx3)">${itemsCount} producto(s)</p></div><div class="card mb-4">${list}</div><div class="card mb-4"><p class="text-[10px] font-bold tracking-widest mb-2" style="color:var(--tx3)">TIPO DE VENTA</p><div class="grid grid-cols-2 gap-2 mb-3"><button id="btnPayContado" onclick="App.setSalePayment('contado')" class="btn py-2.5 font-bold rounded-xl text-sm" style="background:var(--ac);color:#000"><i class="fas fa-money-bill-wave mr-1"></i>CONTADO</button><button id="btnPayCredito" onclick="App.setSalePayment('credito')" class="btn py-2.5 font-bold rounded-xl text-sm" style="background:var(--bg5);color:var(--tx)"><i class="fas fa-clock mr-1"></i>CRÉDITO</button></div><label class="text-[10px] font-bold tracking-wider" style="color:var(--tx3)">CLIENTE</label><input id="saleCustomer" class="inp" placeholder="Nombre del cliente (obligatorio en crédito)"><p id="creditNote" class="text-[10px] mt-2 hidden" style="color:var(--wn)"><i class="fas fa-info-circle mr-1"></i>Crédito: el importe NO entra al efectivo del corte, queda registrado como venta a crédito.</p></div><div class="card mb-4" style="border-color:var(--ac);background:var(--acbg2)"><div class="flex items-center justify-between"><span class="text-lg font-bold" style="color:var(--tx)">TOTAL</span><span class="text-2xl font-bold font-mono" style="color:var(--ac)">${this.fmt(total)}</span></div></div><button onclick="App.confirmSale()" class="btn confirm-pulse w-full py-4 font-bold rounded-xl text-lg" style="background:var(--ac);color:#000"><i class="fas fa-check-circle mr-2"></i>CONFIRMAR VENTA</button><button onclick="App.closeModal()" class="btn w-full py-3 font-medium rounded-xl mt-2" style="color:var(--tx3)">Regresar</button>`); },
+  setSalePayment(type) { this._salePayment = type; const bc = document.getElementById('btnPayContado'); const br = document.getElementById('btnPayCredito'); const note = document.getElementById('creditNote'); if(bc) { bc.style.background = type === 'contado' ? 'var(--ac)' : 'var(--bg5)'; bc.style.color = type === 'contado' ? '#000' : 'var(--tx)'; } if(br) { br.style.background = type === 'credito' ? 'var(--wn)' : 'var(--bg5)'; br.style.color = type === 'credito' ? '#000' : 'var(--tx)'; } if(note) note.classList.toggle('hidden', type !== 'credito'); },
   async confirmSale() {
     if (this.db.registerOpen === false) {
       this.toast('Caja cerrada. Reabra la caja para vender.', 'error');
@@ -535,7 +540,11 @@ const App = {
       return;
     }
     if(!this.cart.length) return;
-    const sale = { id: this.genId(), ticketNumber: 'T-'+String(this.db.ticketCounter).padStart(6,'0'), items: this.cart.slice(), total: this.cart.reduce((s,it) => s + it.total, 0), date: new Date().toISOString(), status: 'completed' };
+    const paymentType = this._salePayment === 'credito' ? 'credito' : 'contado';
+    const custEl = document.getElementById('saleCustomer');
+    const customerName = custEl ? custEl.value.trim() : '';
+    if (paymentType === 'credito' && !customerName) { this.toast('Ingresa el nombre del cliente para venta a crédito', 'error'); return; }
+    const sale = { id: this.genId(), ticketNumber: 'T-'+String(this.db.ticketCounter).padStart(6,'0'), items: this.cart.slice(), total: this.cart.reduce((s,it) => s + it.total, 0), date: new Date().toISOString(), status: 'completed', paymentType, customerName };
     this.db.sales.push(sale); this.db.ticketCounter++;
     sale.items.forEach(it => { const p = this.db.products.find(pr => pr.id === it.productId); if(p) p.currentStock = Math.max(0, p.currentStock - it.quantity); });
     this.cart = []; this.closeModal(); this.showTicket(sale);
@@ -629,7 +638,7 @@ const App = {
       } else { this.toast('Código no coincide con ningún producto', 'warning'); }
     }
   },
-  printInventory() { const rows = this.db.products.map(p => `<tr><td style="border:1px solid #ccc;padding:4px">${p.name}</td><td style="border:1px solid #ccc;padding:4px">${p.sku}</td><td style="border:1px solid #ccc;padding:4px">${p.currentStock} ${p.unit}</td><td style="border:1px solid #ccc;padding:4px">${this.fmt(p.salePrice)}</td></tr>`).join(''); this.browserPrint(`<h2>Inventario - ${this.db.businessName}</h2><table border="1" cellpadding="4" style="border-collapse:collapse;width:100%;font-size:10px"><tr><th>Producto</th><th>SKU</th><th>Stock</th><th>P.Venta</th></tr>${rows}</table>`); },
+  printInventory() { const rows = this.db.products.map(p => `<tr><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${p.name}</td><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${p.sku}</td><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${p.currentStock} ${p.unit}</td><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${this.fmt(p.salePrice)}</td></tr>`).join(''); this.browserPrint(`<div style="font-size:9px"><h2 style="font-size:12px">Inventario - ${this.db.businessName}</h2><table border="1" cellpadding="2" style="border-collapse:collapse;width:100%;font-size:8px"><tr><th style="font-size:8px">Producto</th><th style="font-size:8px">SKU</th><th style="font-size:8px">Stock</th><th style="font-size:8px">P.Venta</th></tr>${rows}</table></div>`); },
 
   // ==================== ETIQUETAS ====================
   render_labels() {
@@ -660,22 +669,22 @@ const App = {
     if (!product) return;
     const code = product.barcode || product.sku;
     const svg = this.barcodeSVGString(code, {
-      width: 2, height: 60, displayValue: true, margin: 4, fontSize: 12,
+      width: 1.4, height: 48, displayValue: true, margin: 3, fontSize: 10,
       background: '#ffffff', lineColor: '#000000',
-      svgStyle: 'height:55px;width:auto;max-width:100%;display:block;margin:0 auto'
+      svgStyle: 'height:44px;width:auto;max-width:100%;display:block;margin:0 auto'
     });
-    this.browserPrint(`<div style="width:70mm;text-align:center;font-family:'JetBrains Mono',monospace;padding:4px"><div style="font-weight:700;font-size:14px;margin-bottom:2px">${product.name}</div><div style="font-size:10px;margin-bottom:4px">SKU: ${product.sku}</div><div style="display:flex;justify-content:center;height:60px;align-items:center">${svg}</div><div style="font-size:22px;font-weight:700;margin-top:4px">${this.fmt(product.publicPrice)}</div></div>`);
+    this.browserPrint(`<div style="width:48mm;text-align:center;font-family:'JetBrains Mono',monospace;padding:3px"><div style="font-weight:700;font-size:11px;margin-bottom:2px">${product.name}</div><div style="font-size:8px;margin-bottom:3px">SKU: ${product.sku}</div><div style="display:flex;justify-content:center;height:48px;align-items:center">${svg}</div><div style="font-size:16px;font-weight:700;margin-top:3px">${this.fmt(product.publicPrice)}</div></div>`);
   },
   printAllLabels() {
     if (!this.db.products.length) { this.toast('Sin productos', 'warning'); return; }
     const labels = this.db.products.map(p => {
       const code = p.barcode || p.sku;
       const svg = this.barcodeSVGString(code, {
-        width: 1.6, height: 40, displayValue: true, margin: 2, fontSize: 9,
+        width: 1.2, height: 36, displayValue: true, margin: 2, fontSize: 8,
         background: '#ffffff', lineColor: '#000000',
-        svgStyle: 'height:38px;width:auto;max-width:100%;display:block;margin:0 auto'
+        svgStyle: 'height:32px;width:auto;max-width:100%;display:block;margin:0 auto'
       });
-      return `<div style="width:52mm;display:inline-block;vertical-align:top;box-sizing:border-box;border:1px dashed #bbb;padding:3px 4px;margin:2px;text-align:center;page-break-inside:avoid;font-family:'JetBrains Mono',monospace"><div style="font-weight:700;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}</div><div style="font-size:9px">${p.sku}</div><div style="display:flex;justify-content:center;height:40px;align-items:center">${svg}</div><div style="font-size:16px;font-weight:700">${this.fmt(p.publicPrice)}</div></div>`;
+      return `<div style="width:44mm;display:inline-block;vertical-align:top;box-sizing:border-box;border:1px dashed #bbb;padding:3px;margin:2px;text-align:center;page-break-inside:avoid;font-family:'JetBrains Mono',monospace"><div style="font-weight:700;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}</div><div style="font-size:8px">${p.sku}</div><div style="display:flex;justify-content:center;height:36px;align-items:center">${svg}</div><div style="font-size:13px;font-weight:700">${this.fmt(p.publicPrice)}</div></div>`;
     }).join('');
     this.browserPrint(`<div style="font-size:0">${labels}</div>`);
   },
@@ -688,6 +697,7 @@ const App = {
       {icon:'fa-truck-loading',label:'Compras',page:'purchases',color:'var(--wn)',bg:'var(--wnbg)'},
       {icon:'fa-clipboard-list',label:'Pedidos Sugeridos',page:'orders',color:'var(--wn)',bg:'var(--wnbg)'},
       {icon:'fa-clipboard-check',label:'Pre-Inventario',page:'preinventory',color:'var(--pp)',bg:'var(--ppbg)'},
+      {icon:'fa-balance-scale',label:'Ajuste Inventario',page:'adjustments',color:'var(--bl)',bg:'var(--blbg)'},
       {icon:'fa-history',label:'Histórico Ventas',page:'history',color:'var(--bl)',bg:'var(--blbg)'},
       {icon:'fa-cash-register',label:'Corte de Caja',page:'closings',color:'var(--dn)',bg:'var(--dnbg)'},
       {icon:'fa-minus-circle',label:'Mermas',page:'shrinkage',color:'var(--dn)',bg:'var(--dnbg)'},
@@ -761,7 +771,10 @@ const App = {
           </div>
           <div class="text-right ml-2">
             <p class="font-mono font-bold" style="color:var(--wn)">${this.fmt(pu.total)}</p>
-            <button onclick="event.stopPropagation();App.deletePurchase('${pu.id}')" class="text-xs mt-1" style="color:var(--dn)"><i class="fas fa-trash"></i></button>
+            <div class="flex gap-2 justify-end mt-1">
+              <button onclick="event.stopPropagation();App.printPurchase('${pu.id}')" class="text-xs" style="color:var(--tx3)" title="Imprimir detalle de compra"><i class="fas fa-print"></i></button>
+              <button onclick="event.stopPropagation();App.deletePurchase('${pu.id}')" class="text-xs" style="color:var(--dn)"><i class="fas fa-trash"></i></button>
+            </div>
           </div>
         </div>
       </div>`;
@@ -835,9 +848,9 @@ const App = {
       const prod = this.db.products.find(pr => pr.id === it.productId);
       const name = it.productName || (prod ? prod.name : 'Producto eliminado');
       const sub = (Number(it.quantity)||0) * (Number(it.purchasePrice)||0);
-      return `<tr><td style="border:1px solid #ccc;padding:4px">${name}</td><td style="border:1px solid #ccc;padding:4px;text-align:center">${it.quantity}</td><td style="border:1px solid #ccc;padding:4px;text-align:right">${this.fmt(it.purchasePrice)}</td><td style="border:1px solid #ccc;padding:4px;text-align:right">${this.fmt(sub)}</td></tr>`;
+      return `<tr><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${name}</td><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:center">${it.quantity}</td><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:right">${this.fmt(it.purchasePrice)}</td><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:right">${this.fmt(sub)}</td></tr>`;
     }).join('');
-    this.browserPrint(`<h2>Compra - ${sup ? sup.companyName : 'Sin proveedor'}</h2><p>Fecha: ${this.fmtDate(pu.date)}</p><table border="1" cellpadding="4" style="border-collapse:collapse;width:100%;font-size:11px"><tr><th>Producto</th><th>Cant</th><th>Costo</th><th>Subtotal</th></tr>${rows}</table><p style="font-size:14px;font-weight:bold;margin-top:8px">Total: ${this.fmt(pu.total)}</p>`);
+    this.browserPrint(`<div style="font-size:9px"><h2 style="font-size:12px">Compra - ${sup ? sup.companyName : 'Sin proveedor'}</h2><p style="font-size:9px">Fecha: ${this.fmtDate(pu.date)}</p><table border="1" cellpadding="2" style="border-collapse:collapse;width:100%;font-size:8px"><tr><th style="font-size:8px">Producto</th><th style="font-size:8px">Cant</th><th style="font-size:8px">Costo</th><th style="font-size:8px">Subtotal</th></tr>${rows}</table><p style="font-size:10px;font-weight:bold;margin-top:6px">Total: ${this.fmt(pu.total)}</p></div>`);
   },
   newPurchase() {
     if (!this.db.suppliers.length) { this.toast('Primero crea un proveedor', 'error'); return; }
@@ -1005,30 +1018,30 @@ const App = {
     if (!pending.length) { this.toast('Sin productos por pedir', 'warning'); return; }
     const rows = pending.map(x => {
       const p = x.product;
-      return `<tr><td style="border:1px solid #ccc;padding:4px;font-size:10px">${p.name}</td><td style="border:1px solid #ccc;padding:4px;font-size:10px">${p.sku}</td><td style="border:1px solid #ccc;padding:4px;font-size:10px;text-align:center">${p.currentStock}</td><td style="border:1px solid #ccc;padding:4px;font-size:10px;text-align:center">${x.pedir} ${p.unit||''}</td></tr>`;
+      return `<tr><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${p.name}</td><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${p.sku}</td><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:center">${p.currentStock}</td><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:center">${x.pedir} ${p.unit||''}</td></tr>`;
     }).join('');
     this.browserPrint(`
-      <div style="font-family:'JetBrains Mono',monospace;padding:6px">
-        <h2 style="text-align:center;margin:0 0 2px">${this.db.businessName}</h2>
-        <p style="text-align:center;margin:0 0 8px;font-size:10px">PEDIDO A PROVEEDOR · ${this.fmtDate(new Date().toISOString())}</p>
-        <p style="font-size:11px;margin:2px 0"><b>Proveedor:</b> ${sup ? sup.companyName : 'Sin proveedor'}</p>
-        ${sup && sup.sellerName ? `<p style="font-size:10px;margin:2px 0">Vendedor: ${sup.sellerName}${sup.sellerPhone ? ' · ' + sup.sellerPhone : ''}</p>` : ''}
+      <div style="font-family:'JetBrains Mono',monospace;padding:4px">
+        <h2 style="text-align:center;margin:0 0 2px;font-size:12px">${this.db.businessName}</h2>
+        <p style="text-align:center;margin:0 0 6px;font-size:8px">PEDIDO A PROVEEDOR · ${this.fmtDate(new Date().toISOString())}</p>
+        <p style="font-size:9px;margin:2px 0"><b>Proveedor:</b> ${sup ? sup.companyName : 'Sin proveedor'}</p>
+        ${sup && sup.sellerName ? `<p style="font-size:8px;margin:2px 0">Vendedor: ${sup.sellerName}${sup.sellerPhone ? ' · ' + sup.sellerPhone : ''}</p>` : ''}
         <table style="width:100%;border-collapse:collapse;margin-top:6px">
-          <tr><th style="border:1px solid #ccc;padding:3px;font-size:9px">Producto</th><th style="border:1px solid #ccc;padding:3px;font-size:9px">SKU</th><th style="border:1px solid #ccc;padding:3px;font-size:9px">Stock</th><th style="border:1px solid #ccc;padding:3px;font-size:9px">Pedir</th></tr>
+          <tr><th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Producto</th><th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">SKU</th><th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Stock</th><th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Pedir</th></tr>
           ${rows}
         </table>
-        <p style="text-align:center;font-size:9px;margin-top:10px">Generado por SmartPOS</p>
+        <p style="text-align:center;font-size:8px;margin-top:8px">Generado por SmartPOS</p>
       </div>`);
   },
   printAllOrders() {
     const all = (this.db.suppliers || []).map(s => this._getPendingForSupplier(s.id)).flat();
     if (!all.length) { this.toast('Sin productos por pedir', 'warning'); return; }
-    let html = `<div style="font-family:'JetBrains Mono',monospace;padding:6px"><h2 style="text-align:center">${this.db.businessName}</h2><p style="text-align:center;font-size:10px">PEDIDOS SUGERIDOS · ${this.fmtDate(new Date().toISOString())}</p>`;
+    let html = `<div style="font-family:'JetBrains Mono',monospace;padding:4px"><h2 style="text-align:center;font-size:12px">${this.db.businessName}</h2><p style="text-align:center;font-size:8px">PEDIDOS SUGERIDOS · ${this.fmtDate(new Date().toISOString())}</p>`;
     (this.db.suppliers || []).forEach(s => {
       const pending = this._getPendingForSupplier(s.id);
       if (!pending.length) return;
-      html += `<h3 style="font-size:11px;margin:8px 0 4px">${s.companyName}</h3><table style="width:100%;border-collapse:collapse"><tr><th style="border:1px solid #ccc;padding:3px;font-size:9px">Producto</th><th style="border:1px solid #ccc;padding:3px;font-size:9px">SKU</th><th style="border:1px solid #ccc;padding:3px;font-size:9px">Pedir</th></tr>`;
-      pending.forEach(x => { html += `<tr><td style="border:1px solid #ccc;padding:3px;font-size:10px">${x.product.name}</td><td style="border:1px solid #ccc;padding:3px;font-size:10px">${x.product.sku}</td><td style="border:1px solid #ccc;padding:3px;font-size:10px;text-align:center">${x.pedir} ${x.product.unit||''}</td></tr>`; });
+      html += `<h3 style="font-size:10px;margin:8px 0 4px">${s.companyName}</h3><table style="width:100%;border-collapse:collapse"><tr><th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Producto</th><th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">SKU</th><th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Pedir</th></tr>`;
+      pending.forEach(x => { html += `<tr><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${x.product.name}</td><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${x.product.sku}</td><td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:center">${x.pedir} ${x.product.unit||''}</td></tr>`; });
       html += `</table>`;
     });
     html += `</div>`;
@@ -1045,6 +1058,7 @@ const App = {
             <p class="text-xs" style="color:var(--tx3)">${p.sku} · ${p.category} · ${p.unit}</p>
           </div>
           <div class="flex items-center gap-2">
+            <input type="checkbox" class="pre-check" data-checkpid="${p.id}" title="Marcar: requiero hacer inventario de este producto" style="width:22px;height:22px;accent-color:var(--pp);cursor:pointer;flex-shrink:0">
             <span class="text-xs" style="color:var(--tx3)">Sist:</span>
             <span class="font-mono font-bold text-sm" style="color:var(--tx2)">${p.currentStock}</span>
             <input type="number" class="inp font-mono text-center" style="width:70px;padding:6px" data-pid="${p.id}" value="${p.currentStock}" min="0" placeholder="Real">
@@ -1054,11 +1068,12 @@ const App = {
     return `<div class="space-y-3">
       <div class="back-bar"><button onclick="App.navigate('menu')"><i class="fas fa-arrow-left"></i></button><h2>Pre-Inventario</h2></div>
       <div class="card" style="background:var(--ppbg);border-color:var(--pp)">
-        <p class="text-xs font-medium" style="color:var(--pp)"><i class="fas fa-info-circle mr-1"></i>Ingresa el conteo físico real. Al aplicar, se ajusta el stock y la diferencia se registra como merma.</p>
+        <p class="text-xs font-medium" style="color:var(--pp)"><i class="fas fa-info-circle mr-1"></i>Marca el recuadro de los productos que requieres inventariar e imprime solo los marcados. Ingresa el conteo físico real; al aplicar, se ajusta el stock y la diferencia se registra como merma.</p>
       </div>
       <div class="flex gap-2">
         <div class="flex-1 relative"><i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-xs" style="color:var(--tx4)"></i><input id="preSearch" class="inp pl-9" placeholder="Buscar producto..."></div>
-        <button onclick="App.printPreInventory()" class="btn px-3 rounded-xl" style="background:var(--bg5);color:var(--tx)" title="Imprimir hoja de conteo"><i class="fas fa-print"></i></button>
+        <button onclick="App.printPreInventory()" class="btn px-3 rounded-xl" style="background:var(--bg5);color:var(--tx)" title="Imprimir hoja completa (todos)"><i class="fas fa-print"></i></button>
+        <button onclick="App.printPreInventoryMarked()" class="btn px-3 rounded-xl" style="background:var(--ppbg);color:var(--pp)" title="Imprimir solo los productos marcados"><i class="fas fa-print"></i><b id="preMarkCount">0</b></button>
       </div>
       <div>${rows || '<p class="text-center py-8" style="color:var(--tx4)">Sin productos</p>'}</div>
       <button onclick="App.applyPreInventory()" class="btn w-full py-3 font-bold rounded-xl" style="background:var(--ac);color:#000"><i class="fas fa-check mr-2"></i>Aplicar Conteo</button>
@@ -1074,6 +1089,15 @@ const App = {
         c.style.display = (n.includes(q) || s.includes(q)) ? '' : 'none';
       });
     });
+    document.querySelectorAll('.pre-check').forEach(ch => {
+      ch.addEventListener('change', () => App.updatePreMarkCount());
+    });
+    this.updatePreMarkCount();
+  },
+  updatePreMarkCount() {
+    const n = document.querySelectorAll('.pre-check:checked').length;
+    const el = document.getElementById('preMarkCount');
+    if (el) el.textContent = n;
   },
   applyPreInventory() {
     const inputs = document.querySelectorAll('input[data-pid]');
@@ -1119,33 +1143,170 @@ const App = {
   printPreInventory() {
     if (!this.db.products.length) { this.toast('Sin productos para imprimir', 'warning'); return; }
     const rows = this.db.products.map(p => `<tr>
-      <td style="border:1px solid #ccc;padding:4px;font-size:10px">${p.name}</td>
-      <td style="border:1px solid #ccc;padding:4px;font-size:10px">${p.sku}</td>
-      <td style="border:1px solid #ccc;padding:4px;font-size:10px;text-align:center">${p.unit}</td>
-      <td style="border:1px solid #ccc;padding:4px;font-size:10px;text-align:center">${p.currentStock}</td>
-      <td style="border:1px solid #ccc;padding:4px;font-size:10px;min-width:46px"></td>
-      <td style="border:1px solid #ccc;padding:4px;font-size:10px;min-width:40px"></td>
+      <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${p.name}</td>
+      <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${p.sku}</td>
+      <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:center">${p.unit}</td>
+      <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:center">${p.currentStock}</td>
+      <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;min-width:32px"></td>
+      <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;min-width:24px"></td>
     </tr>`).join('');
     this.browserPrint(`
-      <div style="font-family:'JetBrains Mono',monospace;color:#000;padding:6px">
-        <h2 style="text-align:center;margin:0 0 2px">${this.db.businessName}</h2>
-        <p style="text-align:center;margin:0 0 8px;font-size:10px">HOJA DE PRE-INVENTARIO · ${this.fmtDate(new Date().toISOString())}</p>
+      <div style="font-family:'JetBrains Mono',monospace;color:#000;padding:4px">
+        <h2 style="text-align:center;margin:0 0 2px;font-size:12px">${this.db.businessName}</h2>
+        <p style="text-align:center;margin:0 0 6px;font-size:8px">HOJA DE PRE-INVENTARIO · ${this.fmtDate(new Date().toISOString())}</p>
         <table style="width:100%;border-collapse:collapse;margin-bottom:8px">
           <tr>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px;text-align:left">Producto</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">SKU</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Unid</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Sist</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Real</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Dif</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:left">Producto</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">SKU</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Unid</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Sist</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Real</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Dif</th>
           </tr>
           ${rows}
         </table>
-        <p style="font-size:9px">Total productos: ${this.db.products.length}</p>
-        <p style="font-size:9px;margin-top:6px">Contado por: ______________________ · Firma: ______________</p>
-        <p style="text-align:center;font-size:9px;margin-top:10px">Generado por SmartPOS</p>
+        <p style="font-size:8px">Total productos: ${this.db.products.length}</p>
+        <p style="font-size:8px;margin-top:6px">Contado por: ______________________ · Firma: ______________</p>
+        <p style="text-align:center;font-size:8px;margin-top:8px">Generado por SmartPOS</p>
       </div>
     `);
+  },
+  printPreInventoryMarked() {
+    const marked = [];
+    document.querySelectorAll('.pre-check:checked').forEach(ch => {
+      const p = this.db.products.find(pr => pr.id === ch.getAttribute('data-checkpid'));
+      if (p) marked.push(p);
+    });
+    if (!marked.length) { this.toast('Marca con el recuadro los productos que requieres inventariar', 'warning'); return; }
+    const rows = marked.map(p => `<tr>
+      <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${p.name}</td>
+      <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${p.sku}</td>
+      <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:center">${p.unit}</td>
+      <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:center">${p.currentStock}</td>
+      <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;min-width:32px"></td>
+      <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;min-width:24px"></td>
+    </tr>`).join('');
+    this.browserPrint(`
+      <div style="font-family:'JetBrains Mono',monospace;color:#000;padding:4px">
+        <h2 style="text-align:center;margin:0 0 2px;font-size:12px">${this.db.businessName}</h2>
+        <p style="text-align:center;margin:0 0 6px;font-size:8px">HOJA DE INVENTARIO · PRODUCTOS MARCADOS · ${this.fmtDate(new Date().toISOString())}</p>
+        <table style="width:100%;border-collapse:collapse;margin-bottom:8px">
+          <tr>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:left">Producto</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">SKU</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Unid</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Sist</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Real</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Dif</th>
+          </tr>
+          ${rows}
+        </table>
+        <p style="font-size:8px">Total productos marcados: ${marked.length}</p>
+        <p style="font-size:8px;margin-top:6px">Contado por: ______________________ · Firma: ______________</p>
+        <p style="text-align:center;font-size:8px;margin-top:8px">Generado por SmartPOS</p>
+      </div>
+    `);
+  },
+
+  // ==================== AJUSTE DE INVENTARIO ====================
+  render_adjustments() {
+    const list = (this.db.adjustments || []).slice().reverse();
+    const itemsHtml = list.map(a => {
+      const change = Number(a.change) || 0;
+      const col = change > 0 ? 'var(--ac)' : (change < 0 ? 'var(--dn)' : 'var(--tx3)');
+      return `<div class="card mb-2">
+        <div class="flex justify-between items-start">
+          <div class="flex-1 min-w-0">
+            <p class="font-bold text-sm truncate" style="color:var(--tx)">${a.productName || '—'}</p>
+            <p class="text-xs" style="color:var(--tx3)">${this.fmtDate(a.date)} · ${a.reason || ''}</p>
+            <p class="text-xs" style="color:var(--tx3)">Stock: ${a.before} → ${a.after}</p>
+            ${a.notes ? `<p class="text-[10px] mt-0.5" style="color:var(--tx4)">${a.notes}</p>` : ''}
+          </div>
+          <div class="text-right ml-2">
+            <p class="font-mono font-bold" style="color:${col}">${change > 0 ? '+' : ''}${change}</p>
+            <button onclick="App.deleteAdjustment('${a.id}')" class="text-xs mt-1" style="color:var(--tx4)"><i class="fas fa-trash"></i></button>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+    return `<div class="space-y-3">
+      <div class="back-bar"><button onclick="App.navigate('menu')"><i class="fas fa-arrow-left"></i></button><h2>Ajuste de Inventario</h2></div>
+      <div class="card" style="background:var(--blbg);border-color:var(--bl)">
+        <p class="text-xs font-medium" style="color:var(--bl)"><i class="fas fa-info-circle mr-1"></i>Suma, resta o establece el stock de un producto. Cada ajuste queda registrado con su motivo y el stock antes y después.</p>
+      </div>
+      <button onclick="App.addAdjustment()" class="btn w-full py-3 font-bold rounded-xl" style="background:var(--ac);color:#000"><i class="fas fa-plus mr-2"></i>Registrar Ajuste</button>
+      <div>${itemsHtml || '<p class="text-center py-8" style="color:var(--tx4)">Sin ajustes registrados</p>'}</div>
+    </div>`;
+  },
+  addAdjustment() {
+    if (!this.db.products.length) { this.toast('Primero crea un producto', 'error'); return; }
+    const prodOpts = this.db.products.map(p => `<option value="${p.id}">${p.name} (${p.sku}) · Stock: ${p.currentStock}</option>`).join('');
+    const reasons = ['Entrada sin compra','Error de captura','Devolución de cliente','Reconteo','Traspaso','Otro'];
+    const reasonOpts = reasons.map(r => `<option value="${r}">${r}</option>`).join('');
+    this.openModal(`<h3 class="font-bold text-lg mb-4" style="color:var(--tx)"><i class="fas fa-balance-scale mr-2" style="color:var(--bl)"></i>Registrar Ajuste</h3>
+      <div class="space-y-3">
+        <div><label class="text-[10px] font-bold tracking-wider" style="color:var(--tx3)">PRODUCTO</label><select id="adjProduct" class="inp">${prodOpts}</select><p id="adjStockInfo" class="text-[10px] mt-1" style="color:var(--tx3)"></p></div>
+        <div><label class="text-[10px] font-bold tracking-wider" style="color:var(--tx3)">TIPO DE AJUSTE</label><select id="adjType" class="inp" onchange="App.updateAdjPreview()">
+          <option value="add">Entrada (sumar al stock)</option>
+          <option value="sub">Salida (restar al stock)</option>
+          <option value="set">Establecer (fijar stock exacto)</option>
+        </select></div>
+        <div><label class="text-[10px] font-bold tracking-wider" style="color:var(--tx3)">CANTIDAD</label><input id="adjQty" type="number" class="inp font-mono" value="1" min="0" oninput="App.updateAdjPreview()"></div>
+        <div class="card text-center py-2" style="border-color:var(--bl);background:var(--blbg)"><p class="text-[10px] tracking-widest font-bold" style="color:var(--tx3)">RESULTADO</p><p id="adjPreviewVal" class="text-lg font-bold font-mono" style="color:var(--bl)"></p></div>
+        <div><label class="text-[10px] font-bold tracking-wider" style="color:var(--tx3)">MOTIVO</label><select id="adjReason" class="inp">${reasonOpts}</select></div>
+        <div><label class="text-[10px] font-bold tracking-wider" style="color:var(--tx3)">NOTAS (opcional)</label><input id="adjNotes" class="inp" placeholder="Observaciones"></div>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="App.saveAdjustment()" class="btn py-3 font-bold rounded-xl" style="background:var(--ac);color:#000"><i class="fas fa-save mr-1"></i>Guardar</button>
+          <button onclick="App.closeModal()" class="btn py-3 font-bold rounded-xl" style="background:var(--bg5);color:var(--tx)">Cancelar</button>
+        </div>
+      </div>`);
+    setTimeout(() => this.updateAdjPreview(), 80);
+  },
+  _adjProduct() { const sel = document.getElementById('adjProduct'); return sel ? this.db.products.find(p => p.id === sel.value) : null; },
+  updateAdjPreview() {
+    const p = this._adjProduct(); if (!p) return;
+    const typeEl = document.getElementById('adjType');
+    const type = typeEl ? typeEl.value : 'add';
+    const qty = parseFloat(document.getElementById('adjQty').value) || 0;
+    let after = p.currentStock;
+    if (type === 'add') after = p.currentStock + qty;
+    if (type === 'sub') after = p.currentStock - qty;
+    if (type === 'set') after = qty;
+    const info = document.getElementById('adjStockInfo');
+    if (info) info.textContent = 'Stock actual: ' + p.currentStock + ' ' + (p.unit || '');
+    const pv = document.getElementById('adjPreviewVal');
+    if (pv) { pv.textContent = p.currentStock + ' → ' + after + ' ' + (p.unit || ''); pv.style.color = after < 0 ? 'var(--dn)' : (after > p.currentStock ? 'var(--ac)' : 'var(--bl)'); }
+  },
+  saveAdjustment() {
+    const p = this._adjProduct();
+    if (!p) { this.toast('Producto no encontrado', 'error'); return; }
+    const type = document.getElementById('adjType').value;
+    const qty = parseFloat(document.getElementById('adjQty').value);
+    const reason = document.getElementById('adjReason').value;
+    const notes = document.getElementById('adjNotes').value.trim();
+    if (isNaN(qty) || qty < 0) { this.toast('Cantidad inválida', 'error'); return; }
+    if (type !== 'set' && qty <= 0) { this.toast('La cantidad debe ser mayor a 0', 'error'); return; }
+    const before = p.currentStock;
+    let after = before;
+    if (type === 'add') after = before + qty;
+    if (type === 'sub') after = before - qty;
+    if (type === 'set') after = qty;
+    if (after < 0) { this.toast('El stock no puede quedar en negativo (' + after + ')', 'error'); return; }
+    const rec = { id: this.genId(), date: new Date().toISOString(), productId: p.id, productName: p.name, type, change: after - before, before, after, reason, notes };
+    this.db.adjustments.push(rec);
+    p.currentStock = after;
+    this.closeModal();
+    this.navigate('adjustments');
+    this.toast('Ajuste aplicado: ' + before + ' → ' + after);
+    this.save();
+  },
+  deleteAdjustment(id) {
+    this.confirmAction('Eliminar Ajuste', 'Se eliminará el registro (no revierte el stock).', () => {
+      this.db.adjustments = this.db.adjustments.filter(a => a.id !== id);
+      this.navigate('adjustments');
+      this.toast('Ajuste eliminado', 'warning');
+      this.save();
+    }, true);
   },
 
   // ==================== MERMAS ====================
@@ -1261,10 +1422,14 @@ const App = {
       salesSinceOpen = (this.db.sales || []).filter(s => new Date(s.date) >= od);
     }
     const totalSales = salesSinceOpen.reduce((s, x) => s + (Number(x.total) || 0), 0);
+    const cashSinceOpen = salesSinceOpen.filter(s => s.paymentType !== 'credito');
+    const creditSinceOpen = salesSinceOpen.filter(s => s.paymentType === 'credito');
+    const totalCash = cashSinceOpen.reduce((s, x) => s + (Number(x.total) || 0), 0);
+    const totalCredit = creditSinceOpen.reduce((s, x) => s + (Number(x.total) || 0), 0);
     const totalCost = salesSinceOpen.reduce((s, x) => s + this.getSaleCost(x), 0);
     const profit = totalSales - totalCost;
     const tickets = salesSinceOpen.length;
-    const expectedCash = openingAmount + totalSales;
+    const expectedCash = openingAmount + totalCash;
 
     const closings = (this.db.closings || []).slice().reverse();
     const historyHtml = closings.map(c => `
@@ -1274,6 +1439,7 @@ const App = {
             <p class="font-bold text-sm" style="color:var(--tx)"><i class="fas fa-file-invoice-dollar mr-1" style="color:var(--dn)"></i>${this.fmtDate(c.date)}</p>
             <p class="text-xs" style="color:var(--tx3)">Apertura: ${this.fmtDate(c.openingDate)} · ${c.tickets || 0} ticket(s)</p>
             <p class="text-xs" style="color:var(--tx3)">Ventas: ${this.fmt(c.totalSales)} · Util: ${this.fmt(c.profit)}</p>
+            ${c.totalCredit ? `<p class="text-xs" style="color:var(--wn)">Crédito: ${this.fmt(c.totalCredit)} (registrado, fuera de efectivo)</p>` : ''}
             ${c.countedCash !== undefined ? `<p class="text-xs" style="color:var(--tx3)">Contado: ${this.fmt(c.countedCash)} · Esperado: ${this.fmt(c.expectedCash)} · Dif: <b style="color:${c.difference < 0 ? 'var(--dn)' : 'var(--ac)'}">${this.fmt(c.difference)}</b></p>` : ''}
           </div>
           <div class="flex flex-col items-center gap-2 ml-2">
@@ -1293,10 +1459,12 @@ const App = {
           </div>
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <div class="card"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">VENTAS</p><p class="text-xl font-bold font-mono" style="color:var(--ac)">${this.fmt(totalSales)}</p></div>
+          <div class="card"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">VENTAS CONTADO</p><p class="text-xl font-bold font-mono" style="color:var(--ac)">${this.fmt(totalCash)}</p><p class="text-[10px]" style="color:var(--tx3)">${cashSinceOpen.length} ticket(s)</p></div>
+          <div class="card"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">VENTAS CRÉDITO</p><p class="text-xl font-bold font-mono" style="color:var(--wn)">${this.fmt(totalCredit)}</p><p class="text-[10px]" style="color:var(--tx3)">${creditSinceOpen.length} ticket(s) · no entra al efectivo</p></div>
           <div class="card"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">TICKETS</p><p class="text-xl font-bold font-mono" style="color:var(--tx)">${tickets}</p></div>
           <div class="card"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">UTILIDAD</p><p class="text-xl font-bold font-mono" style="color:var(--bl)">${this.fmt(profit)}</p></div>
           <div class="card"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">EFECTIVO ESPERADO</p><p class="text-xl font-bold font-mono" style="color:var(--wn)">${this.fmt(expectedCash)}</p></div>
+          <div class="card"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">VENTA TOTAL</p><p class="text-xl font-bold font-mono" style="color:var(--tx)">${this.fmt(totalSales)}</p></div>
         </div>
         <div class="card">
           <label class="text-[10px] font-bold tracking-wider block mb-1" style="color:var(--tx3)">EFECTIVO CONTADO (opcional)</label>
@@ -1322,6 +1490,7 @@ const App = {
             <div class="card"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">TICKETS</p><p class="text-xl font-bold font-mono" style="color:var(--tx)">${last.tickets || 0}</p></div>
             <div class="card"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">UTILIDAD</p><p class="text-xl font-bold font-mono" style="color:var(--bl)">${this.fmt(last.profit)}</p></div>
             <div class="card"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">DIFERENCIA</p><p class="text-xl font-bold font-mono" style="color:${last.difference < 0 ? 'var(--dn)' : 'var(--ac)'}">${this.fmt(last.difference)}</p></div>
+            <div class="card"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">VENTAS CRÉDITO</p><p class="text-xl font-bold font-mono" style="color:var(--wn)">${this.fmt(last.totalCredit || 0)}</p><p class="text-[10px]" style="color:var(--tx3)">Registradas, fuera de efectivo</p></div>
           </div>` : ''}
         <button onclick="App.reopenRegister()" class="btn w-full py-3 font-bold rounded-xl" style="background:var(--bl);color:#fff"><i class="fas fa-unlock mr-2"></i>Reabrir Caja</button>
         ${closings.length ? `<div class="pt-2"><p class="text-[10px] font-bold tracking-widest mb-2" style="color:var(--tx3)">HISTORIAL DE CORTES</p>${historyHtml}</div>` : '<p class="text-center py-6 text-sm" style="color:var(--tx4)">Sin cortes registrados</p>'}
@@ -1334,28 +1503,36 @@ const App = {
     const od = openingDate ? new Date(openingDate) : new Date(0);
     const salesSinceOpen = (this.db.sales || []).filter(s => new Date(s.date) >= od);
     const totalSales = salesSinceOpen.reduce((s, x) => s + (Number(x.total) || 0), 0);
+    const cashSinceOpen = salesSinceOpen.filter(s => s.paymentType !== 'credito');
+    const creditSinceOpen = salesSinceOpen.filter(s => s.paymentType === 'credito');
+    const totalCash = cashSinceOpen.reduce((s, x) => s + (Number(x.total) || 0), 0);
+    const totalCredit = creditSinceOpen.reduce((s, x) => s + (Number(x.total) || 0), 0);
     const totalCost = salesSinceOpen.reduce((s, x) => s + this.getSaleCost(x), 0);
     const profit = totalSales - totalCost;
     const tickets = salesSinceOpen.length;
-    const expectedCash = openingAmount + totalSales;
+    const expectedCash = openingAmount + totalCash;
     const countedInput = document.getElementById('countedCash');
     let countedCash = countedInput && countedInput.value !== '' ? parseFloat(countedInput.value) : expectedCash;
     if (isNaN(countedCash)) countedCash = expectedCash;
     const difference = countedCash - expectedCash;
 
-    this.confirmAction('Cerrar Caja', `Se registrará el corte. Ventas: ${this.fmt(totalSales)} · Esperado: ${this.fmt(expectedCash)} · Contado: ${this.fmt(countedCash)} · Diferencia: ${this.fmt(difference)}`, () => {
+    this.confirmAction('Cerrar Caja', `Se registrará el corte. Ventas: ${this.fmt(totalSales)} (Contado: ${this.fmt(totalCash)} · Crédito: ${this.fmt(totalCredit)}) · Esperado: ${this.fmt(expectedCash)} · Contado: ${this.fmt(countedCash)} · Diferencia: ${this.fmt(difference)}`, () => {
       const closing = {
         id: this.genId(),
         date: new Date().toISOString(),
         openingDate,
         openingAmount,
         totalSales,
+        totalCash,
+        totalCredit,
+        creditTickets: creditSinceOpen.length,
         tickets,
         totalCost,
         profit,
         expectedCash,
         countedCash,
-        difference
+        difference,
+        saleIds: salesSinceOpen.map(s => s.id)
       };
       this.db.closings.push(closing);
       this.db.registerOpen = false;
@@ -1393,23 +1570,40 @@ const App = {
     }, true);
   },
   printClosingTicket(c) {
+    let corteSales = [];
+    if (c.saleIds && c.saleIds.length) {
+      corteSales = (this.db.sales || []).filter(s => c.saleIds.indexOf(s.id) !== -1);
+    } else {
+      const od = c.openingDate ? new Date(c.openingDate) : new Date(0);
+      const cd = new Date(c.date);
+      corteSales = (this.db.sales || []).filter(s => { const sd = new Date(s.date); return sd >= od && sd <= cd; });
+    }
+    const detailHtml = corteSales.map(s => {
+      const isCredit = s.paymentType === 'credito';
+      const items = (s.items || []).map(it => `${it.productName.substring(0,20)} x${it.quantity} = ${this.fmt(it.total)}`).join('<br>');
+      return `<div style="border:1px solid #ccc;padding:3px;margin-bottom:3px;font-size:8px"><b>${s.ticketNumber}</b> · ${this.fmtDate(s.date)} · ${isCredit ? '<b>CRÉDITO</b>' : 'CONTADO'}${isCredit && s.customerName ? ' · ' + s.customerName : ''} · <b>${this.fmt(s.total)}</b><br>${items}</div>`;
+    }).join('');
+    const totalCredit = c.totalCredit || 0;
     this.browserPrint(`
-      <div style="font-family:'JetBrains Mono',monospace;padding:6px;font-size:11px">
-        <h2 style="text-align:center;margin:0 0 2px">${this.db.businessName}</h2>
-        <p style="text-align:center;margin:0 0 8px;font-size:10px">CORTE DE CAJA · ${this.fmtDate(c.date)}</p>
+      <div style="font-family:'JetBrains Mono',monospace;padding:4px;font-size:9px">
+        <h2 style="text-align:center;margin:0 0 2px;font-size:12px">${this.db.businessName}</h2>
+        <p style="text-align:center;margin:0 0 6px;font-size:8px">CORTE DE CAJA · ${this.fmtDate(c.date)}</p>
         <p style="margin:2px 0">Apertura: ${this.fmtDate(c.openingDate)}</p>
         <p style="margin:2px 0">Fondo inicial: ${this.fmt(c.openingAmount)}</p>
         <hr style="border:none;border-top:1px dashed #999;margin:6px 0">
         <p style="margin:2px 0">Tickets: <b>${c.tickets}</b></p>
-        <p style="margin:2px 0">Ventas: <b>${this.fmt(c.totalSales)}</b></p>
+        <p style="margin:2px 0">Ventas contado: <b>${this.fmt(c.totalCash !== undefined ? c.totalCash : c.totalSales)}</b></p>
+        ${totalCredit ? `<p style="margin:2px 0">Ventas a crédito: <b>${this.fmt(totalCredit)}</b> (registradas, NO en efectivo)${c.creditTickets ? ' · ' + c.creditTickets + ' ticket(s)' : ''}</p>` : ''}
+        <p style="margin:2px 0">Venta total: <b>${this.fmt(c.totalSales)}</b></p>
         <p style="margin:2px 0">Costo: ${this.fmt(c.totalCost)}</p>
         <p style="margin:2px 0">Utilidad: <b>${this.fmt(c.profit)}</b></p>
         <hr style="border:none;border-top:1px dashed #999;margin:6px 0">
         <p style="margin:2px 0">Efectivo esperado: ${this.fmt(c.expectedCash)}</p>
         <p style="margin:2px 0">Efectivo contado: ${this.fmt(c.countedCash)}</p>
-        <p style="margin:2px 0;font-size:13px"><b>Diferencia: ${this.fmt(c.difference)}</b></p>
+        <p style="margin:2px 0;font-size:11px"><b>Diferencia: ${this.fmt(c.difference)}</b></p>
+        ${detailHtml ? `<hr style="border:none;border-top:1px dashed #999;margin:6px 0"><p style="font-weight:bold;margin:4px 0">DETALLE DE VENTAS</p>${detailHtml}` : ''}
         <hr style="border:none;border-top:1px dashed #999;margin:6px 0">
-        <p style="text-align:center;font-size:9px;margin-top:8px">Generado por SmartPOS</p>
+        <p style="text-align:center;font-size:8px;margin-top:8px">Generado por SmartPOS</p>
       </div>`);
   },
   setup_closings() {},
@@ -1469,8 +1663,8 @@ const App = {
       return `<div class="card mb-2 cursor-pointer" onclick="App.showTicket(App.db.sales.find(x=>x.id==='${s.id}'))">
         <div class="flex justify-between items-start">
           <div class="min-w-0">
-            <p class="font-bold text-sm" style="color:var(--tx)"><i class="fas fa-receipt mr-1" style="color:var(--ac)"></i>${s.ticketNumber}</p>
-            <p class="text-xs" style="color:var(--tx3)">${this.fmtDate(s.date)} · ${s.items.length} art.</p>
+            <p class="font-bold text-sm" style="color:var(--tx)"><i class="fas fa-receipt mr-1" style="color:var(--ac)"></i>${s.ticketNumber}${s.paymentType === 'credito' ? ' <span class="badge" style="background:var(--wnbg);color:var(--wn)">CRÉDITO</span>' : ''}</p>
+            <p class="text-xs" style="color:var(--tx3)">${this.fmtDate(s.date)} · ${s.items.length} art.${s.paymentType === 'credito' && s.customerName ? ' · ' + s.customerName : ''}</p>
           </div>
           <div class="text-right ml-2">
             <p class="font-mono font-bold" style="color:var(--ac)">${this.fmt(s.total)}</p>
@@ -1582,6 +1776,9 @@ const App = {
     const totalCost  = filtered.reduce((s, x) => s + this.getSaleCost(x), 0);
     const profit     = totalSales - totalCost;
     const tickets    = filtered.length;
+    const creditSalesArr = filtered.filter(s => s.paymentType === 'credito');
+    const creditTotal = creditSalesArr.reduce((s, x) => s + (Number(x.total) || 0), 0);
+    const cashTotal = totalSales - creditTotal;
 
     const purchases = (this.db.purchases || []).filter(pu => this._dateInRange(pu.date, filter, today));
     const purchasesTotal = purchases.reduce((s, pu) => s + (Number(pu.total) || 0), 0);
@@ -1593,7 +1790,7 @@ const App = {
 
     const closingsInRange = (this.db.closings || []).filter(c => this._dateInRange(c.date, filter, today));
     const closingsHtml = closingsInRange.map(c => `
-      <div style="border:1px solid #ccc;padding:5px;margin-bottom:5px;font-size:10px">
+      <div style="border:1px solid #ccc;padding:3px;margin-bottom:3px;font-size:8px">
         <b>CORTE · ${this.fmtDate(c.date)}</b><br>
         Apertura: ${this.fmtDate(c.openingDate)} · Fondo: ${this.fmt(c.openingAmount)}<br>
         Tickets: ${c.tickets || 0} · Ventas: ${this.fmt(c.totalSales)} · Utilidad: ${this.fmt(c.profit)}<br>
@@ -1606,89 +1803,77 @@ const App = {
       ? 'DÍA ' + new Date(filter + 'T00:00:00').toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' })
       : (rangeLabels[filter] || 'Todo');
 
-    const salesRows = filtered.map(s => {
+    const salesBlocks = filtered.map(s => {
       const cost = this.getSaleCost(s);
       const util = (Number(s.total) || 0) - cost;
-      return `<tr>
-        <td style="border:1px solid #ccc;padding:4px;font-size:10px">${s.ticketNumber}</td>
-        <td style="border:1px solid #ccc;padding:4px;font-size:10px">${this.fmtDate(s.date)}</td>
-        <td style="border:1px solid #ccc;padding:4px;font-size:10px;text-align:center">${s.items.reduce((a, it) => a + it.quantity, 0)}</td>
-        <td style="border:1px solid #ccc;padding:4px;font-size:10px;text-align:right">${this.fmt(s.total)}</td>
-        <td style="border:1px solid #ccc;padding:4px;font-size:10px;text-align:right">${this.fmt(util)}</td>
-      </tr>`;
+      const isCredit = s.paymentType === 'credito';
+      const arts = s.items.reduce((a, it) => a + it.quantity, 0);
+      const detail = (s.items || []).map(it => `${it.productName.substring(0,20)} x${it.quantity} = ${this.fmt(it.total)}`).join('<br>');
+      return `<div style="border:1px solid #ccc;padding:3px;margin-bottom:3px;font-size:8px"><b>${s.ticketNumber}</b> · ${isCredit ? 'CREDITO' : 'CONTADO'}${isCredit && s.customerName ? ' · ' + s.customerName : ''} · <b>${this.fmt(s.total)}</b><br>${this.fmtDate(s.date)} · ${arts} art · Util: ${this.fmt(util)}<br>${detail}</div>`;
     }).join('');
 
     const purchaseRows = purchases.map(pu => {
       const sup = this.getSupplier(pu.supplierId);
       return `<tr>
-        <td style="border:1px solid #ccc;padding:4px;font-size:10px">${this.fmtDate(pu.date)}</td>
-        <td style="border:1px solid #ccc;padding:4px;font-size:10px">${sup ? sup.companyName : 'Sin proveedor'}</td>
-        <td style="border:1px solid #ccc;padding:4px;font-size:10px;text-align:right">${this.fmt(pu.total)}</td>
+        <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${this.fmtDate(pu.date)}</td>
+        <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${sup ? sup.companyName : 'Sin proveedor'}</td>
+        <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:right">${this.fmt(pu.total)}</td>
       </tr>`;
     }).join('');
 
     const shrinkageRows = shrinkage.map(sh => {
       const name = sh.productName || sh.name || '—';
       return `<tr>
-        <td style="border:1px solid #ccc;padding:4px;font-size:10px">${this.fmtDate(sh.date)}</td>
-        <td style="border:1px solid #ccc;padding:4px;font-size:10px">${name}</td>
-        <td style="border:1px solid #ccc;padding:4px;font-size:10px;text-align:right">${this.fmt(this._getShrinkageAmount(sh))}</td>
+        <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${this.fmtDate(sh.date)}</td>
+        <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px">${name}</td>
+        <td style="border:1px solid #ccc;padding:2px 3px;font-size:8px;text-align:right">${this.fmt(this._getShrinkageAmount(sh))}</td>
       </tr>`;
     }).join('');
 
     this.browserPrint(`
-      <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#000;max-width:100%;padding:6px">
-        <h2 style="text-align:center;margin:0 0 2px">${this.db.businessName}</h2>
-        <p style="text-align:center;margin:0 0 8px;font-size:10px">REPORTE FIN DE DÍA · ${rangeLabel} · ${this.fmtDate(new Date().toISOString())}</p>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:9px;color:#000;max-width:100%;padding:4px">
+        <h2 style="text-align:center;margin:0 0 2px;font-size:12px">${this.db.businessName}</h2>
+        <p style="text-align:center;margin:0 0 6px;font-size:8px">REPORTE FIN DE DÍA · ${rangeLabel} · ${this.fmtDate(new Date().toISOString())}</p>
 
         <table style="width:100%;border-collapse:collapse;margin-bottom:8px">
           <tr>
-            <td style="border:1px solid #ccc;padding:6px"><b>VENTAS</b><br>${this.fmt(totalSales)}</td>
-            <td style="border:1px solid #ccc;padding:6px"><b>TICKETS</b><br>${tickets}</td>
-            <td style="border:1px solid #ccc;padding:6px"><b>UTILIDAD</b><br>${this.fmt(profit)}</td>
+            <td style="border:1px solid #ccc;padding:3px"><b>VENTAS</b><br>${this.fmt(totalSales)}<br><span style="font-size:8px">Contado: ${this.fmt(cashTotal)}<br>Crédito: ${this.fmt(creditTotal)}</span></td>
+            <td style="border:1px solid #ccc;padding:3px"><b>TICKETS</b><br>${tickets}</td>
+            <td style="border:1px solid #ccc;padding:3px"><b>UTILIDAD</b><br>${this.fmt(profit)}</td>
           </tr>
           <tr>
-            <td style="border:1px solid #ccc;padding:6px"><b>COMPRAS</b><br>${this.fmt(purchasesTotal)}</td>
-            <td style="border:1px solid #ccc;padding:6px"><b>MERMAS</b><br>${this.fmt(shrinkageTotal)}</td>
-            <td style="border:1px solid #ccc;padding:6px"><b>BALANCE</b><br>${this.fmt(balance)}</td>
+            <td style="border:1px solid #ccc;padding:3px"><b>COMPRAS</b><br>${this.fmt(purchasesTotal)}</td>
+            <td style="border:1px solid #ccc;padding:3px"><b>MERMAS</b><br>${this.fmt(shrinkageTotal)}</td>
+            <td style="border:1px solid #ccc;padding:3px"><b>BALANCE</b><br>${this.fmt(balance)}</td>
           </tr>
         </table>
 
-        ${filtered.length ? `<h3 style="font-size:11px;margin:8px 0 4px">VENTAS (${filtered.length})</h3>
-        <table style="width:100%;border-collapse:collapse;margin-bottom:8px">
-          <tr>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Ticket</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Fecha</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Art.</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Total</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Utilidad</th>
-          </tr>
-          ${salesRows}
-        </table>` : ''}
+        ${filtered.length ? `<h3 style="font-size:10px;margin:8px 0 4px">VENTAS (${filtered.length})</h3>
+        ${salesBlocks}` : ''}
 
-        ${purchases.length ? `<h3 style="font-size:11px;margin:8px 0 4px">COMPRAS (${purchases.length})</h3>
+        ${purchases.length ? `<h3 style="font-size:10px;margin:8px 0 4px">COMPRAS (${purchases.length})</h3>
         <table style="width:100%;border-collapse:collapse;margin-bottom:8px">
           <tr>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Fecha</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Proveedor</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Total</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Fecha</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Proveedor</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Total</th>
           </tr>
           ${purchaseRows}
         </table>` : ''}
 
-        ${shrinkage.length ? `<h3 style="font-size:11px;margin:8px 0 4px">MERMAS (${shrinkage.length})</h3>
+        ${shrinkage.length ? `<h3 style="font-size:10px;margin:8px 0 4px">MERMAS (${shrinkage.length})</h3>
         <table style="width:100%;border-collapse:collapse;margin-bottom:8px">
           <tr>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Fecha</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Producto</th>
-            <th style="border:1px solid #ccc;padding:3px;font-size:9px">Monto</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Fecha</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Producto</th>
+            <th style="border:1px solid #ccc;padding:2px 3px;font-size:8px">Monto</th>
           </tr>
           ${shrinkageRows}
         </table>` : ''}
 
-        ${closingsInRange.length ? `<h3 style="font-size:11px;margin:8px 0 4px">CORTE DE CAJA (${closingsInRange.length})</h3>${closingsHtml}` : ''}
+        ${closingsInRange.length ? `<h3 style="font-size:10px;margin:8px 0 4px">CORTE DE CAJA (${closingsInRange.length})</h3>${closingsHtml}` : ''}
 
-        <p style="text-align:center;font-size:9px;margin-top:10px">Generado por SmartPOS</p>
+        <p style="text-align:center;font-size:8px;margin-top:8px">Generado por SmartPOS</p>
       </div>
     `);
   },
@@ -1748,7 +1933,7 @@ const App = {
       </div>
       <div class="card">
         <p class="text-[10px] font-bold tracking-widest mb-2" style="color:var(--tx3)">DATOS</p>
-        <p class="text-xs mb-2" style="color:var(--tx3)">Productos: ${this.db.products.length} · Ventas: ${this.db.sales.length} · Compras: ${this.db.purchases.length} · Mermas: ${this.db.shrinkage.length}</p>
+        <p class="text-xs mb-2" style="color:var(--tx3)">Productos: ${this.db.products.length} · Ventas: ${this.db.sales.length} · Compras: ${this.db.purchases.length} · Mermas: ${this.db.shrinkage.length} · Ajustes: ${(this.db.adjustments || []).length}</p>
         <button onclick="App.hardReset()" class="btn w-full py-2 font-bold rounded-xl text-sm" style="background:var(--dnbg);color:var(--dn)"><i class="fas fa-trash mr-1"></i>Reiniciar Sistema</button>
       </div>
       <button onclick="App.logoutOwner()" class="btn w-full py-3 font-bold rounded-xl" style="background:var(--bg5);color:var(--tx)"><i class="fas fa-sign-out-alt mr-2"></i>Cerrar Sesión de Dueño</button>
