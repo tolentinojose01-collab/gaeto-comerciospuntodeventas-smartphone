@@ -455,7 +455,7 @@ const App = {
   },
   printESCPOS(data) { if (!this.printerCharacteristic) return false; const enc = new TextEncoder(); const b = enc.encode(data); let i = 0; const chunk = () => { if (i >= b.length) return; const end = Math.min(i+100, b.length); this.printerCharacteristic.writeValue(b.slice(i, end)).then(() => { i = end; setTimeout(chunk, 50); }).catch(() => {}); }; chunk(); return true; },
   escInit() { return '\x1B\x40'; }, escCenter() { return '\x1B\x61\x01'; }, escLeft() { return '\x1B\x61\x00'; }, escBold(on) { return on ? '\x1B\x45\x01' : '\x1B\x45\x00'; }, escDouble(on) { return on ? '\x1D\x21\x11' : '\x1D\x21\x00'; }, escFeed(n) { return '\x0A'.repeat(n); }, escCut() { return '\x1D\x56\x00'; },
-  printTicket(sale) { const items = sale.items.map(it => it.productName.substring(0,18).padEnd(18) + String(it.quantity).padStart(3) + this.fmt(it.total).padStart(10)).join('\n'); this.printESCPOS(this.escInit() + this.escCenter() + this.escBold(true) + this.escDouble(true) + this.db.businessName + '\n' + this.escDouble(false) + this.escBold(false) + 'Ticket: ' + sale.ticketNumber + '\n' + this.escLeft() + this.fmtDate(sale.date) + '\n' + (sale.paymentType === 'credito' ? this.escBold(true) + '*** VENTA A CREDITO ***\n' + this.escBold(false) + (sale.customerName ? 'Cliente: ' + sale.customerName.substring(0,24) + '\n' : '') : 'Pago: CONTADO\n') + '-'.repeat(30) + '\n' + items + '\n' + '-'.repeat(30) + '\n' + this.escBold(true) + 'TOTAL:' + this.fmt(sale.total).padStart(24) + '\n' + this.escBold(false) + '-'.repeat(30) + '\n' + this.escCenter() + (sale.paymentType === 'credito' ? 'CREDITO - PENDIENTE DE PAGO\n' : '') + 'Gracias por su compra\n' + this.escFeed(3) + this.escCut()); },
+  printTicket(sale) { const items = sale.items.map(it => it.productName.substring(0,18).padEnd(18) + String(it.quantity).padStart(3) + this.fmt(it.total).padStart(10)).join('\n'); this.printESCPOS(this.escInit() + this.escCenter() + this.escBold(true) + this.escDouble(true) + this.db.businessName + '\n' + this.escDouble(false) + this.escBold(false) + 'Ticket: ' + sale.ticketNumber + '\n' + this.escLeft() + this.fmtDate(sale.date) + '\n' + (sale.status === 'cancelled' ? this.escBold(true) + '*** TICKET CANCELADO ***\n' + this.escBold(false) : '') + (sale.paymentType === 'credito' ? this.escBold(true) + '*** VENTA A CREDITO ***\n' + this.escBold(false) + (sale.customerName ? 'Cliente: ' + sale.customerName.substring(0,24) + '\n' : '') : 'Pago: CONTADO\n') + '-'.repeat(30) + '\n' + items + '\n' + '-'.repeat(30) + '\n' + this.escBold(true) + 'TOTAL:' + this.fmt(sale.total).padStart(24) + '\n' + this.escBold(false) + '-'.repeat(30) + '\n' + this.escCenter() + (sale.paymentType === 'credito' && sale.status !== 'cancelled' ? 'CREDITO - PENDIENTE DE PAGO\n' : '') + 'Gracias por su compra\n' + this.escFeed(3) + this.escCut()); },
   printLabelBT(product) {
     if (!product) return;
     this.printESCPOS(this.escInit() + this.escCenter() + this.escBold(true) + this.escDouble(true) + product.name.substring(0,16) + '\n' + this.escDouble(false) + this.escBold(false) + 'SKU: ' + product.sku + '\n' + this.escBold(true) + this.escDouble(true) + this.fmt(product.publicPrice) + '\n' + this.escDouble(false) + this.escBold(false) + this.escFeed(2) + this.escCut());
@@ -465,7 +465,8 @@ const App = {
     const lines = sale.items.map(it => `<tr><td style="text-align:left;padding:1px 2px;font-size:8px">${it.productName.substring(0,18)}</td><td style="text-align:center;font-size:8px">${it.quantity}</td><td style="text-align:right;padding:1px 2px;font-size:8px">${this.fmt(it.total)}</td></tr>`).join('');
     const cost = sale.items.reduce((s,it) => { const p = this.db.products.find(pr => pr.id === it.productId); return s + (p ? p.purchasePrice * it.quantity : 0); }, 0);
     const isCredit = sale.paymentType === 'credito';
-    return `<div class="ticket-preview"><p class="tp-center tp-big">${this.db.businessName}</p><p class="tp-center" style="font-size:9px">${sale.ticketNumber} | ${this.fmtDate(sale.date)}</p>${isCredit ? `<p class="tp-center tp-bold" style="font-size:10px">*** VENTA A CREDITO ***</p>${sale.customerName ? `<p class="tp-center" style="font-size:9px">Cliente: ${sale.customerName}</p>` : ''}` : `<p class="tp-center" style="font-size:9px">Pago: CONTADO</p>`}<hr><table style="width:100%;border-collapse:collapse"><tr style="font-weight:700;border-bottom:1px dashed #999"><th style="text-align:left;font-size:8px">Producto</th><th style="font-size:8px">Cant</th><th style="text-align:right;font-size:8px">Total</th></tr>${lines}</table><hr><p class="tp-right">Subtotal: ${this.fmt(sale.total)}</p><p class="tp-right tp-total">TOTAL: ${this.fmt(sale.total)}</p>${isCredit ? '<p class="tp-right tp-bold" style="font-size:9px">CREDITO - PENDIENTE DE PAGO</p>' : ''}<hr><p style="font-size:9px;color:#666">Costo: ${this.fmt(cost)} | Utilidad: ${this.fmt(sale.total - cost)}</p><hr><p class="tp-center" style="font-size:9px">Gracias por su compra</p></div>`;
+    const isCancelled = sale.status === 'cancelled';
+    return `<div class="ticket-preview"><p class="tp-center tp-big">${this.db.businessName}</p><p class="tp-center" style="font-size:9px">${sale.ticketNumber} | ${this.fmtDate(sale.date)}</p>${isCancelled ? '<p class="tp-center tp-bold" style="font-size:10px">*** TICKET CANCELADO ***</p>' : ''}${isCredit ? `<p class="tp-center tp-bold" style="font-size:10px">*** VENTA A CREDITO ***</p>${sale.customerName ? `<p class="tp-center" style="font-size:9px">Cliente: ${sale.customerName}</p>` : ''}` : `<p class="tp-center" style="font-size:9px">Pago: CONTADO</p>`}<hr><table style="width:100%;border-collapse:collapse"><tr style="font-weight:700;border-bottom:1px dashed #999"><th style="text-align:left;font-size:8px">Producto</th><th style="font-size:8px">Cant</th><th style="text-align:right;font-size:8px">Total</th></tr>${lines}</table><hr><p class="tp-right">Subtotal: ${this.fmt(sale.total)}</p><p class="tp-right tp-total">TOTAL: ${this.fmt(sale.total)}</p>${isCredit && !isCancelled ? '<p class="tp-right tp-bold" style="font-size:9px">CREDITO - PENDIENTE DE PAGO</p>' : ''}<hr><p style="font-size:9px;color:#666">Costo: ${this.fmt(cost)} | Utilidad: ${this.fmt(sale.total - cost)}</p><hr><p class="tp-center" style="font-size:9px">Gracias por su compra</p></div>`;
   },
 
   ean13Valid(c) { if (!/^\d{13}$/.test(c)) return false; let s = 0; for (let i = 0; i < 12; i++) s += parseInt(c[i], 10) * (i % 2 === 0 ? 1 : 3); return ((10 - (s % 10)) % 10) === parseInt(c[12], 10); },
@@ -554,7 +555,22 @@ const App = {
     const returnPage = this.currentPage || 'pos';
     const ticketHTML = this.generateTicketHTML(sale);
     const saleId = sale.id;
-    this.openModal(`<div class="text-center mb-4"><div class="w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-3" style="background:var(--acbg)"><i class="fas fa-receipt text-2xl" style="color:var(--ac)"></i></div><h3 class="font-bold text-xl" style="color:var(--tx)">Venta Completada</h3><p class="text-sm font-mono" style="color:var(--ac)">${sale.ticketNumber}</p></div><div id="ticketPreviewWrap">${ticketHTML}</div><div class="grid grid-cols-2 gap-3 mt-4"><button onclick="App.browserPrint(document.getElementById('ticketPreviewWrap').innerHTML)" class="btn py-3 font-bold rounded-xl" style="background:var(--ac);color:#000"><i class="fas fa-print mr-2"></i>Imprimir</button><button onclick="App.printTicket(App.db.sales.find(s => s.id === '${saleId}'));App.toast('Enviado a BT')" class="btn py-3 font-bold rounded-xl" style="background:var(--bl);color:#fff"><i class="fab fa-bluetooth-b mr-2"></i>Bluetooth</button></div><button onclick="App.closeModal();App.navigate('${returnPage}')" class="btn w-full py-3 font-bold rounded-xl mt-2" style="background:var(--bg5);color:var(--tx)"><i class="fas fa-check mr-2"></i>Listo</button>`);
+    const isCancelled = sale.status === 'cancelled';
+    const cancelBtn = isCancelled ? '' : `<button onclick="App.cancelSaleTicket('${saleId}')" class="btn w-full py-3 font-bold rounded-xl mt-2" style="background:var(--dnbg);color:var(--dn)"><i class="fas fa-ban mr-2"></i>Cancelar Venta</button>`;
+    this.openModal(`<div class="text-center mb-4"><div class="w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-3" style="background:${isCancelled ? 'var(--dnbg)' : 'var(--acbg)'}"><i class="fas fa-receipt text-2xl" style="color:${isCancelled ? 'var(--dn)' : 'var(--ac)'}"></i></div><h3 class="font-bold text-xl" style="color:var(--tx)">${isCancelled ? 'Ticket Cancelado' : 'Venta Completada'}</h3><p class="text-sm font-mono" style="color:${isCancelled ? 'var(--dn)' : 'var(--ac)'}">${sale.ticketNumber}</p></div>${isCancelled ? '<div class="card mb-3 text-center" style="border-color:var(--dn);background:var(--dnbg)"><p class="font-bold" style="color:var(--dn)"><i class="fas fa-ban mr-1"></i>TICKET CANCELADO</p></div>' : ''}<div id="ticketPreviewWrap">${ticketHTML}</div><div class="grid grid-cols-2 gap-3 mt-4"><button onclick="App.browserPrint(document.getElementById('ticketPreviewWrap').innerHTML)" class="btn py-3 font-bold rounded-xl" style="background:var(--ac);color:#000"><i class="fas fa-print mr-2"></i>Imprimir</button><button onclick="App.printTicket(App.db.sales.find(s => s.id === '${saleId}'));App.toast('Enviado a BT')" class="btn py-3 font-bold rounded-xl" style="background:var(--bl);color:#fff"><i class="fab fa-bluetooth-b mr-2"></i>Bluetooth</button></div><button onclick="App.closeModal();App.navigate('${returnPage}')" class="btn w-full py-3 font-bold rounded-xl mt-2" style="background:var(--bg5);color:var(--tx)"><i class="fas fa-check mr-2"></i>Listo</button>${cancelBtn}`);
+  },
+  cancelSaleTicket(id) {
+    const sale = this.db.sales.find(s => s.id === id);
+    if (!sale || sale.status === 'cancelled') return;
+    this.confirmAction('Cancelar Ticket ' + sale.ticketNumber, 'El ticket quedará CANCELADO y el stock de sus productos se devolverá al inventario. No contará en ventas ni en el corte de caja.', () => {
+      sale.status = 'cancelled';
+      sale.cancelledAt = new Date().toISOString();
+      sale.items.forEach(it => { const p = this.db.products.find(pr => pr.id === it.productId); if (p) p.currentStock += it.quantity; });
+      this.save();
+      this.closeModal();
+      this.navigate(this.currentPage || 'history');
+      this.toast('Ticket ' + sale.ticketNumber + ' cancelado', 'warning');
+    }, true);
   },
 
   // ==================== PRODUCTOS ====================
@@ -590,6 +606,26 @@ const App = {
   clearProductForm() { ['pName','pSku','pBarcode','pCost','pSale','pPublic'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; }); const stock = document.getElementById('pStock'); if(stock) stock.value = '0'; const sug = document.getElementById('pSugStock'); if(sug) sug.value = '0'; const cat = document.getElementById('pCategory'); if(cat) cat.selectedIndex = 0; const unit = document.getElementById('pUnit'); if(unit) unit.selectedIndex = 0; const sup = document.getElementById('pSupplier'); if(sup) sup.selectedIndex = 0; const prev = document.getElementById('pPhotoPreview'); if(prev) prev.innerHTML = ''; this._pendingPhoto = null; this.toast('Formulario limpiado'); },
   handlePhoto(input) { const file = input.files[0]; if(!file) return; const reader = new FileReader(); reader.onload = e => { const img = new Image(); img.onload = () => { const canvas = document.createElement('canvas'); let w = img.width, h = img.height; const max = 200; if(w > h) { if(w > max) { h *= max/w; w = max; } } else { if(h > max) { w *= max/h; h = max; } } canvas.width = w; canvas.height = h; canvas.getContext('2d').drawImage(img, 0, 0, w, h); this._pendingPhoto = canvas.toDataURL('image/jpeg', 0.7); document.getElementById('pPhotoPreview').innerHTML = `<img src="${this._pendingPhoto}" class="w-14 h-14 rounded-lg object-cover">`; }; img.src = e.target.result; }; reader.readAsDataURL(file); },
   addCategory() { this.promptAction('Nueva Categoría', 'Nombre', name => { const clean = (name || '').trim(); if(clean && !this.db.categories.includes(clean)) { this.db.categories.push(clean); this.save(); this.toast('Categoría agregada'); const sel = document.getElementById('pCategory'); if(sel) { sel.innerHTML += `<option value="${clean}" selected>${clean}</option>`; } else if (this.currentPage === 'owner') this.navigate('owner'); else if (this.currentPage === 'pos') this.navigate('pos'); } }); },
+  deleteCategory(i) {
+    const name = this.db.categories[i];
+    if (!name) return;
+    if (this.db.categories.length <= 1) { this.toast('Debe existir al menos una categoría', 'error'); return; }
+    const used = this.db.products.filter(p => p.category === name);
+    if (used.length && name === 'Otros') { this.toast('No se puede eliminar "Otros": ' + used.length + ' producto(s) la usan', 'error'); return; }
+    const msg = used.length ? `La categoría "${name}" tiene ${used.length} producto(s). Al eliminarla, esos productos pasarán a la categoría "Otros".` : `Se eliminará la categoría "${name}".`;
+    this.confirmAction('Eliminar Categoría', msg, () => {
+      this.db.categories.splice(i, 1);
+      if (used.length) {
+        if (!this.db.categories.includes('Otros')) this.db.categories.push('Otros');
+        used.forEach(p => p.category = 'Otros');
+      }
+      this.save();
+      if (this.currentPage === 'owner') this.navigate('owner');
+      else if (this.currentPage === 'pos') this.navigate('pos');
+      else this.navigate('products');
+      this.toast('Categoría eliminada', 'warning');
+    }, true);
+  },
   async saveProduct(id) { const existing = id ? this.db.products.find(p => p.id === id) : null; const data = { id: id || this.genId(), name: document.getElementById('pName').value.trim(), sku: document.getElementById('pSku').value.trim() || this.genSKU(document.getElementById('pCategory').value), barcode: document.getElementById('pBarcode').value.trim(), category: document.getElementById('pCategory').value, unit: document.getElementById('pUnit').value, purchasePrice: parseFloat(document.getElementById('pCost').value) || 0, salePrice: parseFloat(document.getElementById('pSale').value) || 0, publicPrice: parseFloat(document.getElementById('pPublic').value) || 0, currentStock: parseInt(document.getElementById('pStock').value) || 0, suggestedStock: parseInt(document.getElementById('pSugStock').value) || 0, supplierId: document.getElementById('pSupplier').value, photo: this._pendingPhoto || (existing ? existing.photo : null), createdAt: existing ? existing.createdAt : new Date().toISOString() }; if(!data.name) { this.toast('Nombre requerido','error'); return; } if(id) { const idx = this.db.products.findIndex(p => p.id === id); if(idx >= 0) this.db.products[idx] = data; } else { this.db.products.push(data); } this._pendingPhoto = null; this.closeModal(); this.navigate('products'); this.toast('Producto guardado'); await this.save(); },
   deleteProduct(id) { this.confirmAction('Eliminar Producto', 'No se puede deshacer.', async () => { this.db.products = this.db.products.filter(p => p.id !== id); this.navigate('products'); this.toast('Eliminado','warning'); await this.save(); }, true); },
 
@@ -1419,7 +1455,7 @@ const App = {
     let salesSinceOpen = [];
     if (openingDate) {
       const od = new Date(openingDate);
-      salesSinceOpen = (this.db.sales || []).filter(s => new Date(s.date) >= od);
+      salesSinceOpen = (this.db.sales || []).filter(s => new Date(s.date) >= od && s.status !== 'cancelled');
     }
     const totalSales = salesSinceOpen.reduce((s, x) => s + (Number(x.total) || 0), 0);
     const cashSinceOpen = salesSinceOpen.filter(s => s.paymentType !== 'credito');
@@ -1501,7 +1537,7 @@ const App = {
     const openingDate = this.db.registerOpenDate;
     const openingAmount = Number(this.db.registerOpeningAmount) || 0;
     const od = openingDate ? new Date(openingDate) : new Date(0);
-    const salesSinceOpen = (this.db.sales || []).filter(s => new Date(s.date) >= od);
+    const salesSinceOpen = (this.db.sales || []).filter(s => new Date(s.date) >= od && s.status !== 'cancelled');
     const totalSales = salesSinceOpen.reduce((s, x) => s + (Number(x.total) || 0), 0);
     const cashSinceOpen = salesSinceOpen.filter(s => s.paymentType !== 'credito');
     const creditSinceOpen = salesSinceOpen.filter(s => s.paymentType === 'credito');
@@ -1581,7 +1617,7 @@ const App = {
     const detailHtml = corteSales.map(s => {
       const isCredit = s.paymentType === 'credito';
       const items = (s.items || []).map(it => `${it.productName.substring(0,20)} x${it.quantity} = ${this.fmt(it.total)}`).join('<br>');
-      return `<div style="border:1px solid #ccc;padding:3px;margin-bottom:3px;font-size:8px"><b>${s.ticketNumber}</b> · ${this.fmtDate(s.date)} · ${isCredit ? '<b>CRÉDITO</b>' : 'CONTADO'}${isCredit && s.customerName ? ' · ' + s.customerName : ''} · <b>${this.fmt(s.total)}</b><br>${items}</div>`;
+      return `<div style="border:1px solid #ccc;padding:3px;margin-bottom:3px;font-size:8px"><b>${s.ticketNumber}</b> · ${this.fmtDate(s.date)} · ${isCredit ? '<b>CRÉDITO</b>' : 'CONTADO'}${isCredit && s.customerName ? ' · ' + s.customerName : ''}${s.status === 'cancelled' ? ' · <b>CANCELADO</b>' : ''} · <b>${this.fmt(s.total)}</b><br>${items}</div>`;
     }).join('');
     const totalCredit = c.totalCredit || 0;
     this.browserPrint(`
@@ -1632,11 +1668,13 @@ const App = {
     const filter = this._historyFilter || 'all';
     const sales = (this.db.sales || []).slice().reverse();
     const filtered = sales.filter(s => this._dateInRange(s.date, filter, today));
+    const activeSales = filtered.filter(s => s.status !== 'cancelled');
+    const cancelledCount = filtered.length - activeSales.length;
 
-    const totalSales = filtered.reduce((s, x) => s + (Number(x.total) || 0), 0);
-    const totalCost  = filtered.reduce((s, x) => s + this.getSaleCost(x), 0);
+    const totalSales = activeSales.reduce((s, x) => s + (Number(x.total) || 0), 0);
+    const totalCost  = activeSales.reduce((s, x) => s + this.getSaleCost(x), 0);
     const profit     = totalSales - totalCost;
-    const tickets    = filtered.length;
+    const tickets    = activeSales.length;
 
     const purchases = (this.db.purchases || []).filter(pu => this._dateInRange(pu.date, filter, today));
     const purchasesTotal = purchases.reduce((s, pu) => s + (Number(pu.total) || 0), 0);
@@ -1663,7 +1701,7 @@ const App = {
       return `<div class="card mb-2 cursor-pointer" onclick="App.showTicket(App.db.sales.find(x=>x.id==='${s.id}'))">
         <div class="flex justify-between items-start">
           <div class="min-w-0">
-            <p class="font-bold text-sm" style="color:var(--tx)"><i class="fas fa-receipt mr-1" style="color:var(--ac)"></i>${s.ticketNumber}${s.paymentType === 'credito' ? ' <span class="badge" style="background:var(--wnbg);color:var(--wn)">CRÉDITO</span>' : ''}</p>
+            <p class="font-bold text-sm" style="color:var(--tx)"><i class="fas fa-receipt mr-1" style="color:var(--ac)"></i>${s.ticketNumber}${s.status === 'cancelled' ? ' <span class="badge" style="background:var(--dnbg);color:var(--dn)">CANCELADO</span>' : ''}${s.paymentType === 'credito' ? ' <span class="badge" style="background:var(--wnbg);color:var(--wn)">CRÉDITO</span>' : ''}</p>
             <p class="text-xs" style="color:var(--tx3)">${this.fmtDate(s.date)} · ${s.items.length} art.${s.paymentType === 'credito' && s.customerName ? ' · ' + s.customerName : ''}</p>
           </div>
           <div class="text-right ml-2">
@@ -1685,7 +1723,7 @@ const App = {
         <div class="card" style="border-color:var(--ac);background:var(--acbg)">
           <p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">VENTAS</p>
           <p class="text-xl font-bold font-mono" style="color:var(--ac)">${this.fmt(totalSales)}</p>
-          <p class="text-[10px]" style="color:var(--tx3)">${tickets} ticket(s)</p>
+          <p class="text-[10px]" style="color:var(--tx3)">${tickets} ticket(s)${cancelledCount ? ' · ' + cancelledCount + ' cancelado(s)' : ''}</p>
         </div>
         <div class="card" style="border-color:var(--bl);background:var(--blbg)">
           <p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">UTILIDAD</p>
@@ -1743,7 +1781,7 @@ const App = {
     const data = days.map(d => {
       const next = new Date(d); next.setDate(next.getDate() + 1);
       return (this.db.sales || [])
-        .filter(s => { const sd = new Date(s.date); return sd >= d && sd < next; })
+        .filter(s => { const sd = new Date(s.date); return sd >= d && sd < next && s.status !== 'cancelled'; })
         .reduce((sum, s) => sum + (Number(s.total) || 0), 0);
     });
     const cc = this.cc();
@@ -1771,12 +1809,14 @@ const App = {
     filter = filter || this._historyFilter || 'all';
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const filtered = (this.db.sales || []).filter(s => this._dateInRange(s.date, filter, today));
+    const activeSales = filtered.filter(s => s.status !== 'cancelled');
+    const cancelledSales = filtered.filter(s => s.status === 'cancelled');
 
-    const totalSales = filtered.reduce((s, x) => s + (Number(x.total) || 0), 0);
-    const totalCost  = filtered.reduce((s, x) => s + this.getSaleCost(x), 0);
+    const totalSales = activeSales.reduce((s, x) => s + (Number(x.total) || 0), 0);
+    const totalCost  = activeSales.reduce((s, x) => s + this.getSaleCost(x), 0);
     const profit     = totalSales - totalCost;
-    const tickets    = filtered.length;
-    const creditSalesArr = filtered.filter(s => s.paymentType === 'credito');
+    const tickets    = activeSales.length;
+    const creditSalesArr = activeSales.filter(s => s.paymentType === 'credito');
     const creditTotal = creditSalesArr.reduce((s, x) => s + (Number(x.total) || 0), 0);
     const cashTotal = totalSales - creditTotal;
 
@@ -1803,7 +1843,7 @@ const App = {
       ? 'DÍA ' + new Date(filter + 'T00:00:00').toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' })
       : (rangeLabels[filter] || 'Todo');
 
-    const salesBlocks = filtered.map(s => {
+    const salesBlocks = activeSales.map(s => {
       const cost = this.getSaleCost(s);
       const util = (Number(s.total) || 0) - cost;
       const isCredit = s.paymentType === 'credito';
@@ -1848,8 +1888,9 @@ const App = {
           </tr>
         </table>
 
-        ${filtered.length ? `<h3 style="font-size:10px;margin:8px 0 4px">VENTAS (${filtered.length})</h3>
+        ${activeSales.length ? `<h3 style="font-size:10px;margin:8px 0 4px">VENTAS (${activeSales.length})</h3>
         ${salesBlocks}` : ''}
+        ${cancelledSales.length ? `<h3 style="font-size:10px;margin:8px 0 4px">CANCELADOS (${cancelledSales.length})</h3>${cancelledSales.map(s => `<div style="border:1px solid #ccc;padding:3px;margin-bottom:3px;font-size:8px"><b>${s.ticketNumber}</b> · ${this.fmtDate(s.date)} · <b>CANCELADO</b> · ${this.fmt(s.total)}</div>`).join('')}` : ''}
 
         ${purchases.length ? `<h3 style="font-size:10px;margin:8px 0 4px">COMPRAS (${purchases.length})</h3>
         <table style="width:100%;border-collapse:collapse;margin-bottom:8px">
@@ -1927,7 +1968,10 @@ const App = {
       <div class="card">
         <p class="text-[10px] font-bold tracking-widest mb-2" style="color:var(--tx3)">CATEGORÍAS (${this.db.categories.length})</p>
         <div class="flex flex-wrap gap-1.5 mb-2">
-          ${this.db.categories.map(c => `<span class="badge" style="background:var(--bg5);color:var(--tx2)">${c}</span>`).join('')}
+          ${this.db.categories.map((c, i) => {
+            const count = this.db.products.filter(p => p.category === c).length;
+            return `<span class="badge" style="background:var(--bg5);color:var(--tx2)">${c}${count ? ' (' + count + ')' : ''}<button onclick="App.deleteCategory(${i})" class="btn ml-1" style="color:var(--dn)" title="Eliminar categoría ${c}"><i class="fas fa-times text-[9px]"></i></button></span>`;
+          }).join('')}
         </div>
         <button onclick="App.addCategory()" class="btn w-full py-2 font-bold rounded-xl text-sm" style="background:var(--bg5);color:var(--tx)"><i class="fas fa-plus mr-1"></i>Agregar Categoría</button>
       </div>
