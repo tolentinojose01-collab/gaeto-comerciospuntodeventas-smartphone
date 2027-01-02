@@ -53,6 +53,17 @@ select.inp{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns
 .ticket-preview .tp-center{text-align:center}.ticket-preview .tp-right{text-align:right}.ticket-preview .tp-bold{font-weight:700}.ticket-preview .tp-big{font-size:14px;font-weight:700}.ticket-preview .tp-total{font-size:16px;font-weight:700}.ticket-preview hr{border:none;border-top:1px dashed #999;margin:6px 0}
 @media print{@page{size:58mm auto;margin:0}body *{visibility:hidden}#printArea,#printArea *{visibility:visible}#printArea{position:absolute;left:5mm;top:0;width:48mm;font-size:9px;font-family:'JetBrains Mono',monospace;color:#000;background:#fff}}
 #appShell:not(.hidden){display:flex}
+#previewOverlay{position:fixed;inset:0;z-index:110;background:rgba(0,0,0,.75);display:flex;align-items:stretch;justify-content:center;backdrop-filter:blur(4px);animation:pageIn .2s ease}
+#previewOverlay.hidden{display:none}
+.pv-wrap{width:100%;max-width:430px;display:flex;flex-direction:column;margin:10px 8px;border-radius:14px;overflow:hidden;background:var(--bg2);border:1px solid var(--border);box-shadow:var(--shadow)}
+.pv-header{display:flex;align-items:center;gap:5px;padding:8px 10px;background:var(--bg3);border-bottom:1px solid var(--border);flex-shrink:0}
+.pv-title{flex:1;font-size:10px;font-weight:700;color:var(--tx3);letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-zoom{width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:var(--card2);color:var(--tx);font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.pv-zoom:active{transform:scale(.92)}
+.pv-body{flex:1;overflow:auto;padding:10px;background:var(--bg);-webkit-overflow-scrolling:touch}
+.pv-scale-wrap{width:100%}
+.pv-paper{background:#fff;color:#000;font-family:'JetBrains Mono',monospace;width:58mm;max-width:100%;margin:0 auto;padding:4mm 5mm;transform-origin:top center;box-shadow:0 4px 18px rgba(0,0,0,.5);border-radius:4px}
+.pv-footer{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px;background:var(--bg3);border-top:1px solid var(--border);flex-shrink:0}
 </style>
 </head>
 <body>
@@ -73,6 +84,7 @@ select.inp{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns
 </div>
 <div id="scannerModal" class="hidden modal-overlay" onclick="App.closeScanner(event)"><div class="modal-content" onclick="event.stopPropagation()"><div class="flex items-center justify-between mb-4"><h3 class="font-bold text-lg" style="color:var(--tx)"><i class="fas fa-camera mr-2" style="color:var(--ac)"></i>Escanear Código</h3><button onclick="App.closeScanner()" class="text-xl w-8 h-8 rounded-lg flex items-center justify-center" style="color:var(--tx4);background:var(--bg5)"><i class="fas fa-times"></i></button></div><div id="scannerReader" class="w-full rounded-xl overflow-hidden" style="min-height:240px;background:var(--bg)"></div><p class="text-center text-xs mt-3 font-medium" style="color:var(--tx3)">Apunta la cámara al código de barras</p></div></div>
 <div id="genericModal" class="hidden modal-overlay" onclick="App.closeModal()"><div class="modal-content" onclick="event.stopPropagation()" id="modalBody"></div></div>
+<div id="previewOverlay" class="hidden" onclick="App.closePreview()"><div class="pv-wrap" onclick="event.stopPropagation()"><div class="pv-header"><span class="pv-title"><i class="fas fa-print mr-1" style="color:var(--ac)"></i>VISTA PREVIA · TICKET 58MM</span><button onclick="App.pvZoom(-0.2)" class="pv-zoom" title="Reducir"><i class="fas fa-minus text-xs"></i></button><span id="pvZoomLabel" style="font-size:10px;font-weight:700;color:var(--tx3);min-width:36px;text-align:center">140%</span><button onclick="App.pvZoom(0.2)" class="pv-zoom" title="Ampliar"><i class="fas fa-plus text-xs"></i></button><button onclick="App.closePreview()" class="pv-zoom" style="color:var(--dn)" title="Cerrar"><i class="fas fa-times text-xs"></i></button></div><div class="pv-body" id="pvBody"><div class="pv-scale-wrap" id="pvScaleWrap"><div id="pvPaper" class="pv-paper"></div></div></div><div class="pv-footer"><button onclick="App.previewPrint()" class="btn py-3 font-bold rounded-xl" style="background:var(--ac);color:#000"><i class="fas fa-print mr-2"></i>Imprimir</button><button onclick="App.closePreview()" class="btn py-3 font-bold rounded-xl" style="background:var(--bg5);color:var(--tx)">Cerrar</button></div></div></div>
 <div id="toastWrap" class="toast-wrap"></div>
 <div id="printArea" class="hidden"></div>
 <script>
@@ -476,7 +488,36 @@ const App = {
     if (!product) return;
     this.printESCPOS(this.escInit() + this.escCenter() + this.escBold(true) + this.escDouble(true) + product.name.substring(0,16) + '\n' + this.escDouble(false) + this.escBold(false) + 'SKU: ' + product.sku + '\n' + this.escBold(true) + this.escDouble(true) + this.fmt(product.publicPrice) + '\n' + this.escDouble(false) + this.escBold(false) + this.escFeed(2) + this.escCut());
   },
-  browserPrint(html) { const a = document.getElementById('printArea'); a.innerHTML = html; a.classList.remove('hidden'); setTimeout(() => { window.print(); a.classList.add('hidden'); }, 200); },
+  browserPrint(html) { this.openPreview(html); },
+  openPreview(html) {
+    this._pvHTML = html;
+    if (!this._pvZoom) this._pvZoom = 1.4;
+    const paper = document.getElementById('pvPaper');
+    if (!paper) { const a = document.getElementById('printArea'); a.innerHTML = html; a.classList.remove('hidden'); setTimeout(() => { window.print(); a.classList.add('hidden'); }, 200); return; }
+    paper.innerHTML = html;
+    document.getElementById('previewOverlay').classList.remove('hidden');
+    this.applyPvZoom();
+  },
+  closePreview() { const ov = document.getElementById('previewOverlay'); if (ov) ov.classList.add('hidden'); },
+  pvZoom(delta) { let z = (this._pvZoom || 1.4) + delta; z = Math.max(0.8, Math.min(3, z)); this._pvZoom = z; this.applyPvZoom(); },
+  applyPvZoom() {
+    const z = this._pvZoom || 1.4;
+    const paper = document.getElementById('pvPaper');
+    const wrap = document.getElementById('pvScaleWrap');
+    if (!paper || !wrap) return;
+    paper.style.transform = 'scale(' + z + ')';
+    wrap.style.height = (paper.offsetHeight * z) + 'px';
+    const lbl = document.getElementById('pvZoomLabel'); if (lbl) lbl.textContent = Math.round(z * 100) + '%';
+    const body = document.getElementById('pvBody'); if (body) body.scrollTop = 0;
+  },
+  previewPrint() {
+    const a = document.getElementById('printArea');
+    a.innerHTML = this._pvHTML || '';
+    a.classList.remove('hidden');
+    const ov = document.getElementById('previewOverlay');
+    if (ov) ov.classList.add('hidden');
+    setTimeout(() => { window.print(); a.classList.add('hidden'); }, 200);
+  },
   generateTicketHTML(sale) {
     const lines = sale.items.map(it => `<tr><td style="text-align:left;padding:1px 2px;font-size:8px">${it.productName.substring(0,18)}</td><td style="text-align:center;font-size:8px">${it.quantity}</td><td style="text-align:right;padding:1px 2px;font-size:8px">${this.fmt(it.total)}</td></tr>`).join('');
     const cost = sale.items.reduce((s,it) => { const p = this.db.products.find(pr => pr.id === it.productId); return s + (p ? p.purchasePrice * it.quantity : 0); }, 0);
@@ -811,9 +852,10 @@ const App = {
       return true;
     });
 
-    const todayPurchases = purchases.filter(pu => new Date(pu.date) >= today);
-    const todayTotal = todayPurchases.reduce((s, pu) => s + (Number(pu.total)||0), 0);
-    const todayCount = todayPurchases.length;
+    const periodTotal = filtered.reduce((s, pu) => s + (Number(pu.total)||0), 0);
+    const periodCount = filtered.length;
+    const periodLabels = { today:'COMPRAS HOY', yesterday:'COMPRAS AYER', week:'COMPRAS 7 DÍAS', month:'COMPRAS MES', all:'COMPRAS TOTAL' };
+    const periodLabel = periodLabels[filter] || 'COMPRAS';
 
     const tabs = [
       {id:'today', label:'Hoy'}, {id:'yesterday', label:'Ayer'},
@@ -847,8 +889,8 @@ const App = {
       <div class="back-bar"><button onclick="App.navigate('menu')"><i class="fas fa-arrow-left"></i></button><h2>Histórico de Compras</h2></div>
       <div class="card" style="border-color:var(--wn);background:var(--wnbg)">
         <div class="flex items-center justify-between">
-          <div><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">COMPRAS HOY</p><p class="text-2xl font-bold font-mono" style="color:var(--wn)">${this.fmt(todayTotal)}</p></div>
-          <div class="text-right"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">REGISTROS</p><p class="text-2xl font-bold font-mono" style="color:var(--tx)">${todayCount}</p></div>
+          <div><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">${periodLabel}</p><p class="text-2xl font-bold font-mono" style="color:var(--wn)">${this.fmt(periodTotal)}</p></div>
+          <div class="text-right"><p class="text-[10px] font-bold tracking-widest" style="color:var(--tx3)">REGISTROS</p><p class="text-2xl font-bold font-mono" style="color:var(--tx)">${periodCount}</p></div>
         </div>
       </div>
       <button onclick="App.newPurchase()" class="btn w-full py-3 font-bold rounded-xl" style="background:var(--ac);color:#000"><i class="fas fa-plus mr-2"></i>Registrar Compra</button>
